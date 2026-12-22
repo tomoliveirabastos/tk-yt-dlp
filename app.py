@@ -21,10 +21,13 @@ import argparse
 import os
 import platform
 import queue
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 import urllib.request
@@ -63,16 +66,24 @@ def validar_url(url: str) -> bool:
 
 
 def localizar_ffmpeg() -> str | None:
-    """Acha o ffmpeg no sistema ou usa o que vem com o pacote imageio-ffmpeg."""
-    caminho = shutil.which("ffmpeg")
-    if caminho:
-        return caminho
+    """
+    Acha um ffmpeg utilizável para converter o áudio.
+
+    Prefere o binário que vem com o pacote imageio-ffmpeg: ele é uma
+    versão conhecida, com os codificadores de MP3/M4A/OPUS, e evita
+    atalhos/shims do sistema (como os do Chocolatey no Windows) que podem
+    fazer a conversão falhar silenciosamente. Se o pacote não estiver
+    instalado, usa o ffmpeg do sistema.
+    """
     try:
         import imageio_ffmpeg
 
-        return imageio_ffmpeg.get_ffmpeg_exe()
+        caminho = imageio_ffmpeg.get_ffmpeg_exe()
+        if caminho and Path(caminho).is_file():
+            return caminho
     except Exception:
-        return None
+        pass
+    return shutil.which("ffmpeg")
 
 
 def detectar_js_runtimes() -> dict:
@@ -96,19 +107,24 @@ class Logger:
     def __init__(self, callback):
         self.callback = callback
 
+    @staticmethod
+    def _limpar(msg: str) -> str:
+        # Remove códigos de cor ANSI que poluem o registro da interface.
+        return re.sub(r"\x1b\[[0-9;]*m", "", str(msg))
+
     def debug(self, msg):
         if msg.startswith("[debug]"):
             return
-        self.callback(msg)
+        self.callback(self._limpar(msg))
 
     def info(self, msg):
-        self.callback(msg)
+        self.callback(self._limpar(msg))
 
     def warning(self, msg):
-        self.callback(f"Aviso: {msg}")
+        self.callback(f"Aviso: {self._limpar(msg)}")
 
     def error(self, msg):
-        self.callback(f"Erro: {msg}")
+        self.callback(f"Erro: {self._limpar(msg)}")
 
 
 class Downloader:
@@ -118,6 +134,7 @@ class Downloader:
         self.on_progress = on_progress or (lambda pct, texto: None)
         self.on_log = on_log or (lambda msg: None)
         self._cancelado = threading.Event()
+        self._arquivos_baixados: list[Path] = []
 
     def cancelar(self) -> None:
         self._cancelado.set()
@@ -143,6 +160,11 @@ class Downloader:
                 texto += f"  •  faltam ~{eta}s"
             self.on_progress(pct, texto)
         elif status == "finished":
+            nome_arquivo = dados.get("filename")
+            if nome_arquivo:
+                caminho = Path(nome_arquivo)
+                if caminho not in self._arquivos_baixados:
+                    self._arquivos_baixados.append(caminho)
             self.on_progress(100, f"Download concluído, convertendo: {titulo}")
 
     def _hook_pos_processamento(self, dados: dict) -> None:
@@ -155,11 +177,15 @@ class Downloader:
         navegador: str | None = None,
         clientes: list[str] | None = None,
     ) -> dict:
+        # Prefere sempre uma faixa só de áudio. O "best" final é apenas
+        # um último recurso para clientes que só entregam o vídeo MP4
+        # combinado; nesse caso a conversão explícita abaixo extrai o
+        # áudio e apaga o MP4, então o resultado nunca fica em MP4.
         seletor = {
-            "mp3": "bestaudio/best",
-            "m4a": "bestaudio[ext=m4a]/bestaudio/best",
-            "opus": "bestaudio[ext=webm]/bestaudio/best",
-            "original": "bestaudio/best",
+            "mp3": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+            "m4a": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+            "opus": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+            "original": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
         }[formato]
 
         modelo_nome = (
@@ -174,6 +200,14 @@ class Downloader:
             "noplaylist": not playlist,
             "ignoreerrors": playlist,  # numa playlist, pula vídeos com erro
             "windowsfilenames": True,
+            "overwrites": True,
+            # Sem os "fixups" automáticos do yt-dlp (FixupM3u8 etc.):
+            # eles exigem ffprobe e tentam reescrever o MP4 num arquivo
+            # ".temp.mp4", o que falhava com "Permission denied" e
+            # impedia a conversão. Como o app reencoda o áudio com o
+            # ffmpeg logo depois, corrigir o contêiner antes é inútil.
+            "fixup": "never",
+            "no_color": True,
             "retries": 3,
             "fragment_retries": 3,
             "concurrent_fragment_downloads": 4,
@@ -210,14 +244,12 @@ class Downloader:
                     "'Original (sem converter)'."
                 )
             opcoes["ffmpeg_location"] = ffmpeg
-            opcoes["postprocessors"] = [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": formato,
-                    "preferredquality": qualidade,
-                },
-                {"key": "FFmpegMetadata", "add_metadata": True},
-            ]
+            # A conversão NÃO é delegada aos postprocessors do yt-dlp:
+            # quando ela falhava, o arquivo baixado (MP4) ficava na pasta
+            # como se fosse o resultado. Em vez disso, _converter_arquivos
+            # roda o ffmpeg diretamente depois do download, confere se o
+            # arquivo final existe e só então apaga o original. Se algo
+            # der errado, o erro aparece na tela em vez de salvar um MP4.
 
         return opcoes
 
@@ -320,6 +352,280 @@ class Downloader:
         self.on_log("O gerador de PO Token não respondeu a tempo.")
         return False
 
+    # -- conversão ----------------------------------------------------------- #
+    def _apagar_se_possivel(self, caminho: Path) -> None:
+        """Apaga um arquivo sem derrubar a conversão se ele estiver em uso."""
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError:
+            self.on_log(
+                f"Aviso: não consegui apagar '{caminho.name}' agora "
+                "(pode estar aberto em outro programa). "
+                "Você pode apagá-lo manualmente depois."
+            )
+
+    @staticmethod
+    def _duracao_segundos(origem: Path, ffmpeg: str) -> float | None:
+        """Lê a duração do arquivo com o próprio ffmpeg (sem ffprobe)."""
+        sem_janela = (
+            {"creationflags": subprocess.CREATE_NO_WINDOW}
+            if platform.system() == "Windows"
+            else {}
+        )
+        try:
+            resultado = subprocess.run(
+                [ffmpeg, "-hide_banner", "-i", str(origem)],
+                capture_output=True, text=True, errors="replace",
+                timeout=15, **sem_janela,
+            )
+        except Exception:
+            return None
+        encontrado = re.search(
+            r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)",
+            resultado.stderr or "",
+        )
+        if not encontrado:
+            return None
+        horas, minutos, segundos = encontrado.groups()
+        return int(horas) * 3600 + int(minutos) * 60 + float(segundos)
+
+    def _converter_um(
+        self, origem: Path, formato: str, qualidade: str, ffmpeg: str
+    ) -> Path:
+        """Converte um arquivo baixado para o formato escolhido."""
+        destino_final = origem.with_suffix(f".{formato}")
+        if origem.suffix.lower() == f".{formato}":
+            self.on_log(f"Já está em {formato.upper()}: {origem.name}")
+            return origem
+
+        codificadores = {
+            "mp3": "libmp3lame",
+            "m4a": "aac",
+            "opus": "libopus",
+        }
+        # Nome temporário único e SEM extensão de mídia (.part): assim
+        # ele não colide com resíduos anteriores e o Windows/Media
+        # Player não tenta abri-lo como se já fosse o MP3 final enquanto
+        # a conversão ainda está acontecendo. O formato de saída é
+        # informado explicitamente ao ffmpeg com "-f".
+        temporario = origem.with_name(
+            f".{destino_final.stem}.convertendo-{uuid.uuid4().hex[:8]}.part"
+        )
+        formatos_ffmpeg = {"mp3": "mp3", "m4a": "ipod", "opus": "opus"}
+
+        comando = [
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel", "error",
+            "-nostats",
+            "-progress", "pipe:1",
+            "-nostdin",
+            "-y",
+            "-i", str(origem),
+            "-vn",  # descarta o vídeo: só o áudio interessa
+            "-map_metadata", "0",
+            "-map_chapters", "0",
+            "-codec:a", codificadores[formato],
+            "-b:a", f"{qualidade}k",
+        ]
+        if formato == "mp3":
+            comando += ["-id3v2_version", "3"]
+        comando += ["-f", formatos_ffmpeg[formato], str(temporario)]
+
+        duracao = self._duracao_segundos(origem, ffmpeg)
+        self.on_progress(
+            0,
+            f"Convertendo para {formato.upper()}: {origem.name} "
+            "(aguarde terminar para abrir o arquivo)",
+        )
+        self.on_log(
+            f"Convertendo para {formato.upper()}: {origem.name} "
+            "(aguarde o 'Salvo em' antes de abrir o arquivo)"
+        )
+
+        sem_janela = (
+            {"creationflags": subprocess.CREATE_NO_WINDOW}
+            if platform.system() == "Windows"
+            else {}
+        )
+        # O stderr vai para um arquivo temporário para não travar o
+        # ffmpeg num pipe cheio enquanto esperamos (e vigiamos o botão
+        # Cancelar) em conversões longas.
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as registro:
+            processo = subprocess.Popen(
+                comando,
+                stdout=subprocess.PIPE,
+                stderr=registro,
+                text=True,
+                errors="replace",
+                **sem_janela,
+            )
+
+            def acompanhar_progresso() -> None:
+                # Lê o "-progress pipe:1" do ffmpeg e atualiza a barra.
+                ultimo_pct = -1
+                assert processo.stdout is not None
+                for linha in processo.stdout:
+                    if not linha.startswith("out_time_ms="):
+                        continue
+                    try:
+                        decorrido = int(linha.split("=", 1)[1]) / 1_000_000
+                    except ValueError:
+                        continue
+                    if duracao:
+                        pct = min(99, decorrido / duracao * 100)
+                        if int(pct) != ultimo_pct:
+                            ultimo_pct = int(pct)
+                            self.on_progress(
+                                pct,
+                                f"Convertendo para {formato.upper()}: "
+                                f"{origem.name} ({pct:.0f}%) — "
+                                "aguarde terminar para abrir o arquivo",
+                            )
+
+            leitor = threading.Thread(
+                target=acompanhar_progresso, daemon=True
+            )
+            leitor.start()
+            while processo.poll() is None:
+                if self._cancelado.is_set():
+                    processo.terminate()
+                    try:
+                        processo.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        processo.kill()
+                        processo.wait()
+                    self._apagar_se_possivel(temporario)
+                    raise DownloadCancelled("Conversão cancelada pelo usuário.")
+                threading.Event().wait(0.2)
+            leitor.join(timeout=5)
+            registro.seek(0)
+            detalhes = registro.read().strip()
+
+        if (
+            processo.returncode != 0
+            or not temporario.is_file()
+            or temporario.stat().st_size == 0
+        ):
+            self._apagar_se_possivel(temporario)
+            ultima_linha = detalhes.splitlines()[-1] if detalhes else ""
+            raise RuntimeError(
+                f"Não consegui converter '{origem.name}' para "
+                f"{formato.upper()}. O arquivo original foi mantido em "
+                f"'{origem.parent}' para você não perder o download."
+                + (f" Detalhe do ffmpeg: {ultima_linha}" if ultima_linha else "")
+            )
+
+        def mover(destino: Path) -> None:
+            # Tenta algumas vezes: um player/antivírus pode segurar o
+            # arquivo por alguns segundos no Windows.
+            for tentativa in range(10):
+                try:
+                    os.replace(temporario, destino)
+                    return
+                except PermissionError:
+                    if tentativa == 9:
+                        raise
+                    threading.Event().wait(1)
+
+        try:
+            mover(destino_final)
+        except PermissionError:
+            # O arquivo final já existe e está aberto em outro programa:
+            # salva com um nome alternativo em vez de perder a conversão.
+            for numero in range(1, 100):
+                alternativo = origem.with_name(
+                    f"{destino_final.stem} (convertido"
+                    f"{'' if numero == 1 else f' {numero}'})"
+                    f"{destino_final.suffix}"
+                )
+                if not alternativo.exists():
+                    destino_final = alternativo
+                    break
+            try:
+                mover(destino_final)
+            except PermissionError as exc:
+                raise RuntimeError(
+                    "A conversão terminou, mas não consegui renomear o "
+                    f"arquivo temporário '{temporario.name}' porque ele "
+                    "está aberto em outro programa (feche o Media Player "
+                    "e tente de novo). O arquivo original foi mantido."
+                ) from exc
+            self.on_log(
+                "Aviso: o arquivo de destino estava em uso, então salvei "
+                f"como '{destino_final.name}'."
+            )
+        self.on_progress(
+            100, f"Convertido para {formato.upper()}: {destino_final.name}"
+        )
+        self._apagar_se_possivel(origem)
+        # Limpa o resíduo ".temp.mp4" que a conversão antiga deixava.
+        residuo = origem.with_name(f"{origem.stem}.temp{origem.suffix}")
+        self._apagar_se_possivel(residuo)
+        self.on_log(f"Salvo em {formato.upper()}: {destino_final.name}")
+        return destino_final
+
+    def _converter_arquivos(
+        self, arquivos: list[Path], formato: str, qualidade: str
+    ) -> list[Path]:
+        """Converte todos os arquivos baixados e devolve os finais."""
+        if formato == "original":
+            return arquivos
+        ffmpeg = localizar_ffmpeg()
+        if not ffmpeg:
+            raise RuntimeError(
+                "ffmpeg não encontrado, e ele é necessário para converter "
+                "para MP3/M4A/OPUS. Instale as dependências com "
+                "'pip install -r requirements.txt'."
+            )
+        convertidos = []
+        for arquivo in arquivos:
+            if self._cancelado.is_set():
+                raise DownloadCancelled("Conversão cancelada pelo usuário.")
+            if arquivo.is_file():
+                convertidos.append(
+                    self._converter_um(arquivo, formato, qualidade, ffmpeg)
+                )
+        return convertidos
+
+    def converter_existentes(
+        self,
+        destino: str | Path,
+        formato: str = "mp3",
+        qualidade: str = "320",
+    ) -> Path:
+        """
+        Converte os MP4 que já estão na pasta (de downloads anteriores
+        em que a conversão não aconteceu) para o formato escolhido.
+        O MP4 original só é apagado depois que a conversão dá certo.
+        """
+        if formato == "original":
+            raise ValueError(
+                "Escolha MP3, M4A ou OPUS para converter os MP4 existentes."
+            )
+        destino = Path(destino).expanduser()
+        destino.mkdir(parents=True, exist_ok=True)
+        self._cancelado.clear()
+
+        arquivos = sorted(
+            caminho
+            for caminho in destino.rglob("*")
+            if caminho.is_file()
+            and caminho.suffix.lower() in (".mp4", ".m4v")
+            and ".temp." not in caminho.name.lower()
+            and ".convertendo." not in caminho.name.lower()
+        )
+        if not arquivos:
+            self.on_log(f"Nenhum MP4 encontrado em: {destino}")
+            return destino
+
+        self.on_log(
+            f"Convertendo {len(arquivos)} MP4(s) "
+            f"para {formato.upper()} em: {destino}"
+        )
+        self._converter_arquivos(arquivos, formato, qualidade)
+        return destino
+
     def baixar(
         self,
         url: str,
@@ -353,6 +659,7 @@ class Downloader:
         destino = Path(destino).expanduser()
         destino.mkdir(parents=True, exist_ok=True)
         self._cancelado.clear()
+        self._arquivos_baixados = []
 
         # Cada tentativa: (descrição, navegador p/ cookies, clientes, PO token)
         if cookies == "auto":
@@ -393,17 +700,59 @@ class Downloader:
             except DownloadCancelled:
                 raise
             except Exception as exc:
+                arquivos_baixados = list(
+                    dict.fromkeys(self._arquivos_baixados)
+                )
+                if arquivos_baixados and formato != "original":
+                    # O download terminou, mas algum pós-processamento do
+                    # yt-dlp falhou depois (ex.: "Postprocessing:
+                    # Permission denied" no FixupM3u8). O arquivo já está
+                    # na pasta, então convertemos ele mesmo assim em vez
+                    # de descartar o download inteiro.
+                    self.on_log(
+                        "Aviso: o pós-processamento do yt-dlp falhou "
+                        f"({Logger._limpar(str(exc))}), mas o arquivo foi "
+                        "baixado. Convertendo mesmo assim..."
+                    )
+                    self._converter_arquivos(
+                        arquivos_baixados, formato, qualidade
+                    )
+                    return destino
                 if not self._erro_de_bloqueio(str(exc)):
                     raise
                 ultimo_erro = exc
                 codigo = 1
                 bloqueio.append(str(exc))
 
+            arquivos = list(dict.fromkeys(self._arquivos_baixados))
+            # Numa playlist bloqueada no meio, vale repetir com outro
+            # cliente antes de converter, para tentar pegar o restante.
+            repetir_playlist = (
+                playlist and bloqueio and indice + 1 < len(tentativas)
+            )
+            if arquivos and not repetir_playlist:
+                # Conversão explícita e conferida: se o YouTube entregou
+                # MP4, ele vira MP3/M4A/OPUS aqui e o MP4 é apagado.
+                # Se a conversão falhar, o erro sobe para a interface
+                # em vez de o MP4 ser apresentado como resultado.
+                self._converter_arquivos(arquivos, formato, qualidade)
+                if codigo:
+                    self.on_log(
+                        "Aviso: alguns itens não puderam ser baixados "
+                        "(veja as mensagens acima)."
+                    )
+                return destino
+
             if not bloqueio:
                 if codigo:
                     self.on_log(
                         "Aviso: alguns itens não puderam ser baixados "
                         "(veja as mensagens acima)."
+                    )
+                elif formato != "original" and not arquivos:
+                    raise RuntimeError(
+                        "O download terminou sem gerar nenhum arquivo "
+                        "para converter. Tente de novo em alguns minutos."
                     )
                 return destino
 
@@ -645,6 +994,10 @@ def abrir_interface() -> int:
     btn_abrir.configure(pady=10)
     btn_abrir.pack(side="left", padx=(10, 0))
 
+    btn_converter = botao(botoes, "Converter MP4s", None)
+    btn_converter.configure(pady=10)
+    btn_converter.pack(side="left", padx=(10, 0))
+
     # ---- Progresso, status e registro -------------------------------------- #
     linha_progresso = tk.Frame(raiz, bg=FUNDO)
     linha_progresso.pack(fill="x", pady=(18, 4))
@@ -696,6 +1049,7 @@ def abrir_interface() -> int:
             bg=BORDA if baixando else ACENTO,
         )
         btn_cancelar.configure(state="normal" if baixando else "disabled")
+        btn_converter.configure(state="disabled" if baixando else "normal")
 
     def trabalho(url, pasta, formato, qualidade, playlist, cookies):
         try:
@@ -707,6 +1061,45 @@ def abrir_interface() -> int:
             eventos.put(("cancelado", None))
         except Exception as exc:  # mostra o erro sem derrubar a interface
             eventos.put(("erro", str(exc)))
+
+    def trabalho_conversao(pasta, formato, qualidade):
+        try:
+            destino = downloader.converter_existentes(pasta, formato, qualidade)
+            eventos.put(("sucesso", str(destino)))
+        except DownloadCancelled:
+            eventos.put(("cancelado", None))
+        except Exception as exc:  # mostra o erro sem derrubar a interface
+            eventos.put(("erro", str(exc)))
+
+    def iniciar_conversao():
+        formato = FORMATOS[var_formato.get()]
+        if formato == "original":
+            messagebox.showwarning(
+                "Escolha um formato",
+                "Selecione MP3, M4A ou OPUS para converter os MP4 da pasta.",
+            )
+            return
+        pasta = var_pasta.get()
+        confirmar = messagebox.askyesno(
+            "Converter MP4s da pasta",
+            f"Converter todos os arquivos MP4 de:\n{pasta}\n"
+            f"(incluindo subpastas) para {formato.upper()}?\n\n"
+            "Cada MP4 original só é apagado depois que a conversão "
+            "dele termina com sucesso.",
+        )
+        if not confirmar:
+            return
+        definir_botoes(True)
+        barra.configure(value=0)
+        var_pct.set("0%")
+        lbl_status.configure(fg=TEXTO_SUAVE)
+        var_status.set("Convertendo os MP4 da pasta...")
+        registrar(f"Convertendo MP4s existentes em: {pasta}")
+        threading.Thread(
+            target=trabalho_conversao,
+            args=(pasta, formato, var_qualidade.get()),
+            daemon=True,
+        ).start()
 
     def iniciar_download():
         url = var_url.get().strip()
@@ -736,6 +1129,7 @@ def abrir_interface() -> int:
         ).start()
 
     btn_baixar.configure(command=iniciar_download)
+    btn_converter.configure(command=iniciar_conversao)
     entrada_url.bind("<Return>", lambda _e: iniciar_download())
 
     def processar_eventos():
@@ -755,12 +1149,12 @@ def abrir_interface() -> int:
                     var_pct.set("100%")
                     lbl_status.configure(fg=VERDE)
                     var_status.set(f"✔ Pronto! Arquivos salvos em: {evento[1]}")
-                    registrar("Download finalizado com sucesso.")
+                    registrar("Finalizado com sucesso.")
                 elif tipo == "cancelado":
                     definir_botoes(False)
                     lbl_status.configure(fg=TEXTO_SUAVE)
-                    var_status.set("Download cancelado.")
-                    registrar("Download cancelado pelo usuário.")
+                    var_status.set("Cancelado.")
+                    registrar("Cancelado pelo usuário.")
                 elif tipo == "erro":
                     definir_botoes(False)
                     lbl_status.configure(fg=ACENTO_HOVER)
@@ -797,10 +1191,15 @@ def baixar_pelo_terminal(args: argparse.Namespace) -> int:
 
     downloader = Downloader(on_progress=progresso, on_log=print)
     try:
-        destino = downloader.baixar(
-            args.url, args.output, args.format, args.quality,
-            args.playlist, args.cookies,
-        )
+        if args.convert_existing:
+            destino = downloader.converter_existentes(
+                args.output, args.format, args.quality
+            )
+        else:
+            destino = downloader.baixar(
+                args.url, args.output, args.format, args.quality,
+                args.playlist, args.cookies,
+            )
     except (ValueError, RuntimeError, DownloadError) as exc:
         print(f"\nErro: {exc}", file=sys.stderr)
         return 1
@@ -826,6 +1225,11 @@ def main() -> int:
     )
     parser.add_argument("--playlist", action="store_true", help="Baixar a playlist inteira.")
     parser.add_argument(
+        "--convert-existing", action="store_true",
+        help="Converter os MP4 que já estão na pasta de destino "
+             "(--output) para o formato escolhido, sem baixar nada.",
+    )
+    parser.add_argument(
         "--cookies-from-browser", dest="cookies", default="auto",
         choices=["auto", "none", "edge", "chrome", "firefox", "brave", "opera", "vivaldi"],
         help="Método de acesso ao YouTube (auto = sem login: clientes "
@@ -834,7 +1238,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if args.url:
+    if args.url or args.convert_existing:
         return baixar_pelo_terminal(args)
     return abrir_interface()
 
