@@ -233,3 +233,39 @@ youtube_downloader/
 
 A função `main()` do `app.py` só interpreta os argumentos e despacha
 para a interface gráfica ou para o modo terminal.
+
+## Testes
+
+A suíte de testes unitários usa só o `unittest` da biblioteca padrão
+(sem dependência nova). Para rodar, na raiz do projeto:
+
+```bat
+python -m unittest discover -s tests -v
+```
+
+Os testes cobrem configuração, payload Pix (com CRC), validação de
+URL, registro de log, provedor de PO Token, conversor de mídia,
+downloader (opções do yt-dlp, detecção de bloqueio e retry de
+clientes) e o modo terminal. Rede, Docker, subprocess e yt-dlp são
+mockados — nenhum teste acessa a internet ou o YouTube. O único
+teste com ferramenta real é a conversão MP4 → MP3 com ffmpeg, que é
+pulada se o ffmpeg não estiver disponível; o smoke test da interface
+também é pulado sem display.
+
+## Makefile
+
+As tarefas do projeto estão reunidas no `Makefile` (`make help` lista
+todas). No Windows, instale o GNU Make com `winget install GnuWin32.Make`
+ou `choco install make`.
+
+```bash
+make install     # instala as dependências
+make run         # abre a interface gráfica
+make test        # roda os testes unitários
+make check       # checagem de sintaxe de todos os .py
+make installer   # gera o instalador Windows
+make download URL="https://www.youtube.com/watch?v=..." FORMAT=mp4
+make convert OUTPUT=./musicas FORMAT=mp3
+make site        # serve a página em http://localhost:8000/site/
+make clean       # apaga caches do Python
+```
