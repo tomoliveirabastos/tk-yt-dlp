@@ -77,12 +77,35 @@ python app.py "URL" --cookies-from-browser chrome   # usa o login do Chrome
 - Dá para cancelar um download em andamento pelo botão **Cancelar**
   (no terminal, `Ctrl+C`).
 
+## Gerar o instalador (Windows)
+
+Para criar o instalador `YouTubeMusicDownloader-Setup.exe`, rode na
+pasta do projeto:
+
+```bat
+python build_installer.py
+```
+
+O script monta o pacote com o Python atual (com Tkinter), baixa as
+dependências para Windows 64 bits e compila o `installer.nsi` com o
+NSIS — se o NSIS não estiver instalado, ele baixa a versão portátil
+oficial automaticamente. Pré-requisitos: Windows 64 bits, Python
+3.11+ do python.org e internet na primeira execução.
+
+O instalador gerado instala por usuário (sem administrador), cria
+atalhos na área de trabalho e no menu Iniciar e registra o
+desinstalador. Quem recebe o instalador não precisa ter Python nem
+rodar `pip install`.
+
 ## Arquivos
 
 | Arquivo | Descrição |
 |---|---|
 | `app.py` | O app inteiro (interface gráfica + modo terminal) |
-| `requirements.txt` | Dependências (`yt-dlp`, `imageio-ffmpeg`, `mutagen`) |
+| `requirements.txt` | Dependências (`yt-dlp`, `yt-dlp-ejs`, `bgutil-ytdlp-pot-provider`, `imageio-ffmpeg`, `mutagen`) |
+| `build_installer.py` | Script que gera o instalador Windows |
+| `installer.nsi` | Script do NSIS usado pelo `build_installer.py` |
+| `icon.ico` / `icon.png` | Ícone do app e do instalador |
 
 ## Erro "Sign in to confirm you're not a bot"
 

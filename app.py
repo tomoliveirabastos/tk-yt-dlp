@@ -893,6 +893,12 @@ def abrir_interface() -> int:
 
     janela = tk.Tk()
     janela.title("YouTube Music Downloader")
+    icone = Path(__file__).resolve().parent / "icon.ico"
+    if icone.is_file():
+        try:
+            janela.iconbitmap(str(icone))
+        except tk.TclError:
+            pass
     janela.geometry("760x700")
     janela.minsize(640, 600)
     janela.configure(bg=FUNDO)
