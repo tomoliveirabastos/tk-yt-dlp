@@ -1,85 +1,150 @@
 # YouTube Music Downloader
 
-App em Python com interface gráfica para baixar o áudio do YouTube em
-**MP3**, **M4A** ou **OPUS**, o **vídeo completo em MP4**, ou o áudio no
-formato original, usando o
-[yt-dlp](https://github.com/yt-dlp/yt-dlp).
+App em Python com interface gráfica (Tkinter) para baixar do YouTube:
+
+- **áudio** em **MP3**, **M4A** ou **OPUS** (128–320 kbps), ou no
+  formato **Original** entregue pelo YouTube;
+- **vídeo completo em MP4**, na melhor qualidade disponível, já com o
+  áudio junto e pronto para abrir no Media Player;
+- **playlists inteiras**, com os itens numerados numa pasta com o nome
+  da playlist.
+
+O download é **sempre sem login**: o app não usa o navegador nem a
+conta do usuário em nenhum momento (veja
+[Download sem login](#download-sem-login)). Por baixo, ele usa o
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) e o **ffmpeg** para
+converter e conferir cada arquivo antes de apresentá-lo como pronto.
 
 > Use apenas para conteúdos que você tem o direito de baixar
 > (vídeos próprios, domínio público, Creative Commons etc.).
 
-## Como usar no Windows (jeito fácil)
+## Instalação
 
-1. Instale o [Python](https://www.python.org/downloads/) marcando a opção
-   **"Add python.exe to PATH"**.
-2. Abra o terminal na pasta do app e rode:
+### Pelo instalador (Windows)
 
-   ```bat
-   python -m pip install -r requirements.txt
-   python app.py
-   ```
+Se você tem o `YouTubeMusicDownloader-Setup.exe`, é só executá-lo. Ele
+instala por usuário (sem pedir administrador), cria atalhos na área de
+trabalho e no menu Iniciar e registra o desinstalador. Python e todas
+as dependências vão embutidos — não precisa instalar nada antes.
 
-   A instalação das dependências só é necessária na primeira vez;
-   depois, basta `python app.py`.
-3. Cole o link do vídeo, escolha formato/qualidade e clique em
-   **Baixar**. Os arquivos vão para `Downloads\YouTube Music`
-   (dá para trocar a pasta na tela).
+Como o instalador não é assinado digitalmente, o Windows pode mostrar
+a tela do SmartScreen ("O Windows protegeu o computador"). Nesse caso,
+clique em **Mais informações** e depois em **Executar assim mesmo**.
 
-Para baixar o vídeo completo, selecione o formato **MP4 (vídeo)**: o app
-baixa a melhor qualidade de vídeo disponível já com o áudio junto, num
-arquivo `.mp4` pronto para abrir no Media Player. A qualidade em kbps só
-vale para os formatos de áudio.
+### Pelo código-fonte
 
-Para baixar uma playlist inteira, marque **"Baixar playlist inteira"** —
-cada música é salva numerada dentro de uma pasta com o nome da playlist.
+Requer Python 3.11+ com Tkinter (a instalação padrão do
+[python.org](https://www.python.org/downloads/), marcando
+**"Add python.exe to PATH"** no Windows).
 
-Se algum download antigo ficou salvo como **MP4**, clique em
-**Converter MP4s**: com MP3/M4A/OPUS selecionado, o app converte os MP4
-da pasta para áudio; com **MP4 (vídeo)** selecionado, ele corrige o
-contêiner dos MP4 da pasta para eles tocarem no Media Player. Cada
-arquivo só é apagado/substituído depois que a conversão dá certo.
+```bat
+cd %USERPROFILE%\Documents\youtube-music-downloader
+python -m pip install -r requirements.txt
+python app.py
+```
+
+A instalação das dependências só é necessária na primeira vez; depois,
+basta `python app.py`. O ffmpeg vem embutido no pacote
+`imageio-ffmpeg`, então não precisa instalar nada além do
+`requirements.txt`.
+
+## Como usar
+
+1. Cole o link do vídeo ou da playlist (botão **Colar** ou `Ctrl+V`).
+2. Escolha a pasta de destino (padrão: `Downloads\YouTube Music`).
+3. Escolha o **formato** e, para áudio, a **qualidade** em kbps.
+4. Clique em **Baixar** e aguarde aparecer **"Salvo em ..."** antes de
+   abrir o arquivo.
+
+| Formato | Resultado |
+|---|---|
+| **MP3 / M4A / OPUS** | Só o áudio, convertido com ffmpeg na qualidade escolhida |
+| **MP4 (vídeo)** | Vídeo completo na melhor qualidade, com áudio, em MP4 (H.264 + AAC) |
+| **Original** | Áudio como o YouTube entrega (geralmente `.webm` ou `.m4a`), sem conversão |
+
+A qualidade em kbps só vale para os formatos de áudio; no MP4 (vídeo)
+o app baixa a melhor qualidade de vídeo disponível.
+
+Outros recursos da tela:
+
+- **Baixar playlist inteira**: baixa todos os itens do link, numerados
+  dentro de uma pasta com o nome da playlist.
+- **Converter MP4s**: processa os MP4 que já estão na pasta escolhida
+  (incluindo subpastas). Com MP3/M4A/OPUS selecionado, converte para
+  áudio; com **MP4 (vídeo)** selecionado, corrige o contêiner dos MP4
+  para eles tocarem no Media Player. Cada arquivo só é
+  apagado/substituído depois que a conversão dele dá certo.
+- **Cancelar**: interrompe o download ou a conversão em andamento.
+- **Abrir pasta**: abre a pasta de destino no Explorer.
+
+Durante a conversão, o arquivo temporário usa a extensão `.part` e a
+barra mostra o progresso real — ele só vira o arquivo final quando a
+conversão termina e é conferida. Se a conversão falhar, o app mostra o
+erro e mantém o arquivo baixado, em vez de deixar um MP4 no lugar do
+MP3.
 
 ## Como usar pelo terminal
 
 ```bash
-python -m venv .venv
-# Windows:  .venv\Scripts\activate
-# Linux/macOS:  source .venv/bin/activate
-pip install -r requirements.txt
-
 python app.py                                    # interface gráfica
-python app.py "https://www.youtube.com/watch?v=..."              # MP3 320 kbps
+python app.py "https://www.youtube.com/watch?v=..."   # MP3 320 kbps
 python app.py "URL" --format m4a --quality 256 --output ./musicas
-python app.py "URL" --format mp4             # vídeo completo em MP4
+python app.py "URL" --format mp4                 # vídeo completo em MP4
 python app.py "URL_DA_PLAYLIST" --playlist
-python app.py --convert-existing --output ./musicas  # converte MP4s da pasta
+python app.py --convert-existing --output ./musicas   # converte MP4s da pasta
+python app.py --convert-existing --format mp4 --output ./musicas  # corrige MP4s
 ```
 
-## Detalhes
+| Opção | Descrição |
+|---|---|
+| `--format` | `mp3` (padrão), `m4a`, `opus`, `mp4` ou `original` |
+| `--quality` | Qualidade do áudio em kbps: `320` (padrão), `256`, `192` ou `128` |
+| `--output` | Pasta de destino (padrão: `Downloads\YouTube Music`) |
+| `--playlist` | Baixa a playlist inteira do link |
+| `--convert-existing` | Converte/corrige os MP4 da pasta de destino, sem baixar nada |
 
-- A conversão para MP3/M4A/OPUS é feita pelo próprio app com o
-  **ffmpeg**, logo depois do download: ele extrai só o áudio, confere se
-  o arquivo final foi criado e só então apaga o arquivo baixado. Se o
-  YouTube entregar um MP4, o resultado final continua sendo MP3/M4A/OPUS
-  — e, se a conversão falhar, o app mostra o erro em vez de deixar o MP4
-  como resultado. O ffmpeg vem embutido no pacote `imageio-ffmpeg`,
-  então não precisa instalar nada além do `requirements.txt`.
-- O formato **MP4 (vídeo)** baixa a melhor faixa de vídeo com a melhor
-  faixa de áudio e sempre passa o resultado pelo ffmpeg para garantir um
-  contêiner MP4 de verdade (H.264 + AAC). Isso corrige inclusive o caso
-  em que o YouTube entrega MPEG-TS disfarçado de `.mp4`, que o Media
-  Player não abre.
-- O formato **Original** pula a conversão e salva o áudio como o YouTube
-  entrega (geralmente `.webm` ou `.m4a`) — é o download mais rápido e sem
-  perda adicional de qualidade.
-- Título, artista e demais metadados disponíveis são gravados no arquivo.
-- Dá para cancelar um download em andamento pelo botão **Cancelar**
-  (no terminal, `Ctrl+C`).
+No terminal, `Ctrl+C` cancela o download.
+
+## Download sem login
+
+Às vezes o YouTube exige uma prova de que o pedido vem de um cliente
+de verdade (o erro *"Sign in to confirm you're not a bot"*). O app
+resolve isso sozinho, sem navegador e sem conta, tentando nesta ordem:
+
+1. Cliente padrão do YouTube, com o runtime JavaScript detectado na
+   máquina (Node, Deno ou Bun).
+2. Clientes alternativos que não exigem PO Token nem login:
+   `android_vr`, `web_embedded` e `tv_downgraded`.
+3. Gerador local de **PO Token** (`bgutil-ytdlp-pot-provider`): o app
+   inicia sozinho o contêiner Docker `bgutil-provider` e o plugin gera
+   os tokens durante o download. Para essa etapa, o **Docker Desktop
+   precisa estar aberto**; na primeira vez, a imagem do componente é
+   baixada automaticamente e pode levar alguns minutos.
+
+Se mesmo assim o YouTube bloquear, o bloqueio costuma ser temporário:
+tente de novo em alguns minutos.
+
+## Detalhes de conversão
+
+- **Áudio (MP3/M4A/OPUS)**: a conversão é feita pelo próprio app com o
+  ffmpeg logo depois do download. Ele extrai só o áudio, confere se o
+  arquivo final foi criado e só então apaga o arquivo baixado — mesmo
+  que o YouTube entregue um MP4, o resultado final é o formato
+  escolhido.
+- **MP4 (vídeo)**: o resultado sempre passa pelo ffmpeg para garantir
+  um contêiner MP4 de verdade (H.264 + AAC). Se já for H.264 + AAC, ele
+  só remuxa copiando as faixas, rápido e sem perda; se for outro
+  codec, reencoda. Isso corrige inclusive o caso em que o YouTube
+  entrega MPEG-TS disfarçado de `.mp4`, que o Media Player não abre.
+- **Original**: pula a conversão e salva o áudio como o YouTube
+  entrega — é o download mais rápido e sem perda adicional.
+- Título, artista e demais metadados disponíveis são gravados no
+  arquivo.
 
 ## Gerar o instalador (Windows)
 
-Para criar o instalador `YouTubeMusicDownloader-Setup.exe`, rode na
-pasta do projeto:
+Para criar o `YouTubeMusicDownloader-Setup.exe`, rode na pasta do
+projeto:
 
 ```bat
 python build_installer.py
@@ -87,16 +152,15 @@ python build_installer.py
 
 O script monta o pacote com o Python atual (com Tkinter), baixa as
 dependências para Windows 64 bits e compila o `installer.nsi` com o
-NSIS — se o NSIS não estiver instalado, ele baixa a versão portátil
-oficial automaticamente. Pré-requisitos: Windows 64 bits, Python
-3.11+ do python.org e internet na primeira execução.
+NSIS. Se o NSIS não estiver instalado, ele baixa a versão portátil
+oficial automaticamente (via `curl.exe`/PowerShell, com o winget como
+alternativa). Pré-requisitos: Windows 64 bits, Python 3.11+ do
+python.org e internet na primeira execução.
 
-O instalador gerado instala por usuário (sem administrador), cria
-atalhos na área de trabalho e no menu Iniciar e registra o
-desinstalador. Quem recebe o instalador não precisa ter Python nem
-rodar `pip install`.
+Quem recebe o instalador gerado não precisa ter Python nem rodar
+`pip install`.
 
-## Arquivos
+## Arquivos do projeto
 
 | Arquivo | Descrição |
 |---|---|
@@ -106,21 +170,13 @@ rodar `pip install`.
 | `installer.nsi` | Script do NSIS usado pelo `build_installer.py` |
 | `icon.ico` / `icon.png` | Ícone do app e do instalador |
 
-## Erro "Sign in to confirm you're not a bot"
+## Problemas comuns
 
-Às vezes o YouTube exige uma prova de que o pedido vem de um cliente de
-verdade. **Você não precisa fazer login no navegador**: o app sempre
-baixa sem login, tentando nesta ordem:
-
-1. Cliente padrão do YouTube (com o runtime JavaScript detectado na máquina
-   — Node, Deno ou Bun; sem ele, esse erro aparece mesmo sem bloqueio real).
-2. Clientes alternativos que não exigem PO Token nem login:
-   `android_vr`, `web_embedded` e `tv_downgraded`.
-3. Gerador local de **PO Token** (`bgutil-ytdlp-pot-provider`): o app inicia
-   sozinho o contêiner Docker `bgutil-provider` e o plugin gera os tokens
-   durante o download. Para essa etapa, o **Docker Desktop precisa estar
-   aberto**; na primeira vez, a imagem do componente é baixada
-   automaticamente e pode levar alguns minutos.
-
-Se mesmo assim o YouTube bloquear, o bloqueio costuma ser temporário: tente
-de novo em alguns minutos.
+- **"Sign in to confirm you're not a bot"**: veja
+  [Download sem login](#download-sem-login). Confira se o Docker
+  Desktop está aberto e tente de novo em alguns minutos.
+- **O MP4 não toca no Media Player**: selecione **MP4 (vídeo)** e
+  clique em **Converter MP4s** para corrigir os arquivos da pasta.
+- **"Dependência faltando" ao abrir**: rode
+  `python -m pip install -r requirements.txt` na pasta do app e abra
+  de novo.
