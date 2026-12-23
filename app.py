@@ -51,6 +51,17 @@ FORMATOS = {
 QUALIDADES = ["320", "256", "192", "128"]
 HOSTS_PERMITIDOS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
 
+# --------------------------------------------------------------------------- #
+# Doação via Pix (popup exibido toda vez que o app abre)
+# Preencha PIX_CHAVE com a chave que recebe as doações (e-mail, telefone,
+# CPF/CNPJ ou aleatória) e o QR Code é gerado automaticamente.
+# Alternativa: coloque uma imagem "qrcode-doacao.png" ao lado do app.py
+# com o QR Code pronto; ela é usada quando PIX_CHAVE estiver vazia.
+# --------------------------------------------------------------------------- #
+PIX_CHAVE = ""
+PIX_NOME = "WASHINGTON OLIVEIRA"  # nome do recebedor (máx. 25 caracteres)
+PIX_CIDADE = "SAO PAULO"          # cidade do recebedor (máx. 15 caracteres)
+
 
 # --------------------------------------------------------------------------- #
 # Núcleo de download
@@ -101,6 +112,37 @@ def detectar_js_runtimes() -> dict:
         if caminho:
             runtimes[nome] = {"path": caminho}
     return runtimes
+
+
+def _campo_pix(id_campo: str, valor: str) -> str:
+    return f"{id_campo}{len(valor):02d}{valor}"
+
+
+def _crc16_pix(texto: str) -> str:
+    crc = 0xFFFF
+    for caractere in texto:
+        crc ^= ord(caractere) << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else (crc << 1)
+            crc &= 0xFFFF
+    return f"{crc:04X}"
+
+
+def payload_pix(chave: str) -> str:
+    """Monta o código Pix copia e cola (BR Code) para doação de qualquer valor."""
+    conta = _campo_pix("00", "br.gov.bcb.pix") + _campo_pix("01", chave)
+    payload = (
+        _campo_pix("00", "01")
+        + _campo_pix("26", conta)
+        + _campo_pix("52", "0000")
+        + _campo_pix("53", "986")
+        + _campo_pix("58", "BR")
+        + _campo_pix("59", PIX_NOME[:25])
+        + _campo_pix("60", PIX_CIDADE[:15])
+        + _campo_pix("62", _campo_pix("05", "***"))
+        + "6304"
+    )
+    return payload + _crc16_pix(payload)
 
 
 class Logger:
@@ -1247,6 +1289,131 @@ def abrir_interface() -> int:
         )
         btn_baixar.configure(state="disabled", bg=BORDA)
 
+    # ---- Popup de doação (toda vez que o app abre) ------------------------ #
+    def mostrar_popup_doacao():
+        popup = tk.Toplevel(janela)
+        popup.title("Apoie o projeto 💛")
+        popup.configure(bg=FUNDO)
+        popup.resizable(False, False)
+        popup.transient(janela)
+        if icone.is_file():
+            try:
+                popup.iconbitmap(str(icone))
+            except tk.TclError:
+                pass
+
+        moldura = tk.Frame(popup, bg=FUNDO, padx=28, pady=24)
+        moldura.pack(fill="both", expand=True)
+        tk.Label(
+            moldura, text="Gostou do app? Apoie com um Pix 💛",
+            bg=FUNDO, fg=TEXTO, font=(FONTE, 15, "bold"),
+        ).pack()
+        tk.Label(
+            moldura,
+            text="Este aplicativo é gratuito. Se ele te ajudou, considere\n"
+                 "fazer uma doação de qualquer valor pelo Pix.",
+            bg=FUNDO, fg=TEXTO_SUAVE, font=(FONTE, 10), justify="center",
+        ).pack(pady=(6, 16))
+
+        caixa_qr = tk.Frame(moldura, bg="#ffffff", padx=14, pady=14)
+        caixa_qr.pack()
+        codigo_copia = ""
+        imagem_qr = None
+        arquivo_qr = Path(__file__).resolve().parent / "qrcode-doacao.png"
+        if PIX_CHAVE.strip():
+            codigo_copia = payload_pix(PIX_CHAVE.strip())
+            try:
+                import segno
+
+                qr = segno.make(codigo_copia, error="m")
+                linhas = list(qr.matrix_iter(scale=1, border=2))
+                tamanho = len(linhas)
+                celula = max(4, 240 // tamanho)
+                lado = tamanho * celula
+                tela = tk.Canvas(
+                    caixa_qr, width=lado, height=lado,
+                    bg="#ffffff", highlightthickness=0,
+                )
+                tela.pack()
+                for y, linha in enumerate(linhas):
+                    for x, modulo in enumerate(linha):
+                        if modulo:
+                            tela.create_rectangle(
+                                x * celula, y * celula,
+                                (x + 1) * celula, (y + 1) * celula,
+                                fill="#000000", outline="",
+                            )
+            except ImportError:
+                tk.Label(
+                    caixa_qr,
+                    text="Use o código Pix copia e cola abaixo.",
+                    bg="#ffffff", fg="#444444", font=(FONTE, 10),
+                    padx=20, pady=40,
+                ).pack()
+        elif arquivo_qr.is_file():
+            try:
+                imagem_qr = tk.PhotoImage(file=str(arquivo_qr))
+                maior = max(imagem_qr.width(), imagem_qr.height())
+                if maior > 260:
+                    imagem_qr = imagem_qr.subsample(-(-maior // 260))
+                tk.Label(caixa_qr, image=imagem_qr, bg="#ffffff").pack()
+                popup.imagem_qr = imagem_qr  # evita coleta de lixo
+            except tk.TclError:
+                imagem_qr = None
+        if not PIX_CHAVE.strip() and imagem_qr is None:
+            tk.Label(
+                caixa_qr,
+                text="QR Code de demonstração\n\n"
+                     "Configure PIX_CHAVE no app.py ou coloque\n"
+                     "uma imagem qrcode-doacao.png ao lado do app.",
+                bg="#ffffff", fg="#666666", font=(FONTE, 10),
+                justify="center", padx=24, pady=56,
+            ).pack()
+
+        if codigo_copia:
+            tk.Label(
+                moldura, text="Ou copie o código Pix:",
+                bg=FUNDO, fg=TEXTO_SUAVE, font=(FONTE, 9),
+            ).pack(pady=(16, 4))
+            entrada = tk.Entry(
+                moldura, bg=CAMPO, fg=TEXTO_SUAVE, relief="flat",
+                font=(FONTE, 8), justify="center", width=52,
+                highlightbackground=BORDA, highlightthickness=1,
+            )
+            entrada.insert(0, codigo_copia)
+            entrada.configure(state="readonly")
+            entrada.pack(fill="x")
+
+            def copiar_codigo():
+                popup.clipboard_clear()
+                popup.clipboard_append(codigo_copia)
+                btn_copiar.configure(text="Código copiado ✓")
+                popup.after(2000, lambda: btn_copiar.configure(
+                    text="Copiar código Pix"))
+
+            btn_copiar = tk.Button(
+                moldura, text="Copiar código Pix", command=copiar_codigo,
+                bg=CAMPO, fg=TEXTO, activebackground=BORDA,
+                activeforeground=TEXTO, relief="flat", cursor="hand2",
+                font=(FONTE, 10, "bold"), padx=18, pady=8,
+            )
+            btn_copiar.pack(pady=(10, 0))
+
+        tk.Button(
+            moldura, text="Agora não, obrigado", command=popup.destroy,
+            bg=ACENTO, fg="#ffffff", activebackground=ACENTO_HOVER,
+            activeforeground="#ffffff", relief="flat", cursor="hand2",
+            font=(FONTE, 11, "bold"), padx=22, pady=10,
+        ).pack(pady=(18, 0))
+
+        popup.update_idletasks()
+        x = janela.winfo_rootx() + (janela.winfo_width() - popup.winfo_width()) // 2
+        y = janela.winfo_rooty() + (janela.winfo_height() - popup.winfo_height()) // 2
+        popup.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        popup.grab_set()
+        popup.focus_set()
+
+    janela.after(400, mostrar_popup_doacao)
     janela.after(120, processar_eventos)
     janela.mainloop()
     return 0

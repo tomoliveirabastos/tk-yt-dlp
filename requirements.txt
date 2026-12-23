@@ -3,3 +3,4 @@ yt-dlp-ejs
 bgutil-ytdlp-pot-provider
 imageio-ffmpeg
 mutagen
+segno

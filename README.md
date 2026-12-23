@@ -184,3 +184,12 @@ Quem recebe o instalador gerado não precisa ter Python nem rodar
 ## Licença
 
 Este projeto é distribuído sob a [licença MIT](LICENSE).
+
+## Doação via Pix
+
+Toda vez que o app abre, um popup pede uma doação via Pix com QR Code
+e código copia e cola. Para configurar a chave que recebe as doações,
+preencha `PIX_CHAVE` no início do `app.py` (e-mail, telefone, CPF/CNPJ
+ou chave aleatória) — o QR Code é gerado automaticamente. Como
+alternativa, coloque uma imagem `qrcode-doacao.png` ao lado do `app.py`
+com o QR Code pronto; ela é usada quando `PIX_CHAVE` estiver vazia.
