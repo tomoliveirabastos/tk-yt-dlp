@@ -176,7 +176,6 @@ class Downloader:
     # -- opções -------------------------------------------------------------- #
     def _opcoes(
         self, destino: Path, formato: str, qualidade: str, playlist: bool,
-        navegador: str | None = None,
         clientes: list[str] | None = None,
     ) -> dict:
         # Para áudio, prefere sempre uma faixa só de áudio. O "best"
@@ -231,11 +230,6 @@ class Downloader:
         if formato == "mp4":
             # Ao juntar vídeo+áudio separados, o arquivo final é MP4.
             opcoes["merge_output_format"] = "mp4"
-
-        if navegador:
-            # Usa os cookies do navegador (onde o usuário já está logado
-            # no YouTube) para passar na verificação "não sou um robô".
-            opcoes["cookiesfrombrowser"] = (navegador,)
 
         runtimes = detectar_js_runtimes()
         if runtimes:
@@ -725,20 +719,13 @@ class Downloader:
         formato: str = "mp3",
         qualidade: str = "320",
         playlist: bool = False,
-        cookies: str = "auto",
     ) -> Path:
         """
-        Baixa o áudio.
-
-        `cookies` controla o método de acesso ao YouTube:
-        - "auto" (padrão, SEM login): tenta o cliente padrão e, se o
-          YouTube bloquear pedindo login, repete com clientes alternativos
-          que não exigem PO Token (android_vr, web_embedded, tv_downgraded)
-          e por fim com o gerador local de PO Token. Não usa o navegador
-          nem a conta do usuário em nenhum momento.
-        - "none": só o cliente padrão, sem nenhuma tentativa extra.
-        - nome do navegador ("edge", "chrome", ...): usa os cookies de
-          login desse navegador (opcional, só se o usuário escolher).
+        Baixa sempre SEM login: tenta o cliente padrão e, se o YouTube
+        bloquear pedindo login, repete com clientes alternativos que
+        não exigem PO Token (android_vr, web_embedded, tv_downgraded)
+        e por fim com o gerador local de PO Token. Não usa o navegador
+        nem a conta do usuário em nenhum momento.
         """
         if yt_dlp is None:
             raise RuntimeError(
@@ -753,22 +740,17 @@ class Downloader:
         self._cancelado.clear()
         self._arquivos_baixados = []
 
-        # Cada tentativa: (descrição, navegador p/ cookies, clientes, PO token)
-        if cookies == "auto":
-            tentativas = [
-                ("cliente padrão", None, None, False),
-                ("cliente android_vr", None, ["android_vr"], False),
-                ("cliente web_embedded", None, ["web_embedded"], False),
-                ("cliente tv_downgraded", None, ["tv_downgraded"], False),
-                ("PO Token local", None, None, True),
-            ]
-        elif cookies in (None, "", "none"):
-            tentativas = [("cliente padrão", None, None, False)]
-        else:
-            tentativas = [(f"cookies do {cookies}", cookies, None, False)]
+        # Cada tentativa: (descrição, clientes, usar PO Token)
+        tentativas = [
+            ("cliente padrão", None, False),
+            ("cliente android_vr", ["android_vr"], False),
+            ("cliente web_embedded", ["web_embedded"], False),
+            ("cliente tv_downgraded", ["tv_downgraded"], False),
+            ("PO Token local", None, True),
+        ]
 
         ultimo_erro: Exception | None = None
-        for indice, (descricao, navegador, clientes, usar_pot) in enumerate(tentativas):
+        for indice, (descricao, clientes, usar_pot) in enumerate(tentativas):
             if usar_pot and not self._garantir_pot_provider():
                 continue
 
@@ -783,7 +765,7 @@ class Downloader:
                 self.on_log(msg)
 
             opcoes = self._opcoes(
-                destino, formato, qualidade, playlist, navegador, clientes
+                destino, formato, qualidade, playlist, clientes
             )
             opcoes["logger"] = Logger(registrar)
             try:
@@ -861,8 +843,7 @@ class Downloader:
             "clientes alternativos e o gerador local de PO Token. Confira se "
             "o Docker Desktop está aberto (ele roda o gerador de PO Token) e "
             "tente de novo em alguns minutos — às vezes o bloqueio é "
-            "temporário. Se preferir, você também pode selecionar um "
-            "navegador na opção 'Método' para usar os cookies de login dele."
+            "temporário."
         ) from ultimo_erro
 
 
@@ -1050,24 +1031,6 @@ def abrir_interface() -> int:
         highlightthickness=0, bd=0,
     ).pack(side="left", padx=(14, 0))
 
-    # Método de acesso: "Sem login" usa clientes alternativos + PO Token
-    # local; os navegadores usam os cookies de login (opcional).
-    linha_cookies = tk.Frame(cartao, bg=CARTAO)
-    linha_cookies.grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
-
-    tk.Label(linha_cookies, text="Método:", bg=CARTAO, fg=TEXTO_SUAVE,
-             font=(FONTE, 10)).pack(side="left", padx=(0, 8))
-
-    var_cookies = tk.StringVar(value="auto")
-    for rotulo_cookies, valor_cookies in [
-        ("Sem login", "auto"),
-        ("Edge", "edge"),
-        ("Chrome", "chrome"),
-        ("Firefox", "firefox"),
-        ("Brave", "brave"),
-    ]:
-        pilula(linha_cookies, rotulo_cookies, var_cookies, valor_cookies)
-
     # ---- Botões de ação ---------------------------------------------------- #
     botoes = tk.Frame(raiz, bg=FUNDO)
     botoes.pack(fill="x", pady=(16, 0))
@@ -1152,10 +1115,10 @@ def abrir_interface() -> int:
         btn_cancelar.configure(state="normal" if baixando else "disabled")
         btn_converter.configure(state="disabled" if baixando else "normal")
 
-    def trabalho(url, pasta, formato, qualidade, playlist, cookies):
+    def trabalho(url, pasta, formato, qualidade, playlist):
         try:
             destino = downloader.baixar(
-                url, pasta, formato, qualidade, playlist, cookies
+                url, pasta, formato, qualidade, playlist
             )
             eventos.put(("sucesso", str(destino)))
         except DownloadCancelled:
@@ -1236,7 +1199,6 @@ def abrir_interface() -> int:
                 FORMATOS[var_formato.get()],
                 var_qualidade.get(),
                 var_playlist.get(),
-                var_cookies.get(),
             ),
             daemon=True,
         ).start()
@@ -1311,7 +1273,7 @@ def baixar_pelo_terminal(args: argparse.Namespace) -> int:
         else:
             destino = downloader.baixar(
                 args.url, args.output, args.format, args.quality,
-                args.playlist, args.cookies,
+                args.playlist,
             )
     except (ValueError, RuntimeError, DownloadError) as exc:
         print(f"\nErro: {exc}", file=sys.stderr)
@@ -1347,13 +1309,6 @@ def main() -> int:
         "--convert-existing", action="store_true",
         help="Converter os MP4 que já estão na pasta de destino "
              "(--output) para o formato escolhido, sem baixar nada.",
-    )
-    parser.add_argument(
-        "--cookies-from-browser", dest="cookies", default="auto",
-        choices=["auto", "none", "edge", "chrome", "firefox", "brave", "opera", "vivaldi"],
-        help="Método de acesso ao YouTube (auto = sem login: clientes "
-             "alternativos + PO Token local; ou o navegador de onde "
-             "pegar os cookies de login).",
     )
     args = parser.parse_args()
 

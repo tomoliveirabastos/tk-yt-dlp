@@ -53,7 +53,6 @@ python app.py "URL" --format m4a --quality 256 --output ./musicas
 python app.py "URL" --format mp4             # vídeo completo em MP4
 python app.py "URL_DA_PLAYLIST" --playlist
 python app.py --convert-existing --output ./musicas  # converte MP4s da pasta
-python app.py "URL" --cookies-from-browser chrome   # usa o login do Chrome
 ```
 
 ## Detalhes
@@ -110,8 +109,8 @@ rodar `pip install`.
 ## Erro "Sign in to confirm you're not a bot"
 
 Às vezes o YouTube exige uma prova de que o pedido vem de um cliente de
-verdade. **Você não precisa fazer login no navegador**: na opção **Método**,
-o padrão é **Sem login**, e o app tenta, nesta ordem:
+verdade. **Você não precisa fazer login no navegador**: o app sempre
+baixa sem login, tentando nesta ordem:
 
 1. Cliente padrão do YouTube (com o runtime JavaScript detectado na máquina
    — Node, Deno ou Bun; sem ele, esse erro aparece mesmo sem bloqueio real).
@@ -124,6 +123,4 @@ o padrão é **Sem login**, e o app tenta, nesta ordem:
    automaticamente e pode levar alguns minutos.
 
 Se mesmo assim o YouTube bloquear, o bloqueio costuma ser temporário: tente
-de novo em alguns minutos. Como último recurso opcional, você pode selecionar
-um navegador na opção **Método** para usar os cookies de login dele
-(no terminal: `--cookies-from-browser chrome`).
+de novo em alguns minutos.
