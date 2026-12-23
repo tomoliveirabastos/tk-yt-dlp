@@ -13,7 +13,7 @@ O que ele faz, sozinho:
      tcl/tk), copiado da instalação que está rodando este script;
    - as dependências do ``requirements.txt`` instaladas para Windows
      64 bits (yt-dlp, ffmpeg etc.);
-   - os arquivos do app (app.py, README, ícone).
+   - os arquivos do app (app.py, pacote youtube_downloader/, README, ícone).
 2. Localiza o NSIS (``makensis``). Se não estiver instalado, baixa o
    NSIS portátil oficial para ``build/nsis`` (só na primeira vez).
 3. Compila o ``installer.nsi`` e gera
@@ -56,6 +56,9 @@ NSIS_URLS = [
 
 ARQUIVOS_APP = ["app.py", "README.md", "requirements.txt",
                 "icon.ico", "icon.png"]
+
+# Pacotes Python do app, copiados inteiros para o instalador.
+PASTAS_APP = ["youtube_downloader"]
 
 # Pastas da Lib que o app não usa e só pesam no instalador.
 LIB_IGNORAR = {
@@ -145,6 +148,11 @@ def montar_staging(base_python: Path) -> None:
         if not origem.exists():
             raise erro(f"arquivo do projeto não encontrado: {nome}")
         shutil.copy2(origem, STAGING / nome)
+    for nome in PASTAS_APP:
+        origem = RAIZ / nome
+        if not origem.is_dir():
+            raise erro(f"pasta do projeto não encontrada: {nome}")
+        copiar_arvore(origem, STAGING / nome)
 
 
 def instalar_dependencias() -> None:

@@ -164,7 +164,8 @@ Quem recebe o instalador gerado não precisa ter Python nem rodar
 
 | Arquivo | Descrição |
 |---|---|
-| `app.py` | O app inteiro (interface gráfica + modo terminal) |
+| `app.py` | Ponto de entrada: interpreta os argumentos e abre a interface gráfica ou o modo terminal |
+| `youtube_downloader/` | Pacote com o código do app, um módulo por classe (veja [Arquitetura](#arquitetura)) |
 | `requirements.txt` | Dependências (`yt-dlp`, `yt-dlp-ejs`, `bgutil-ytdlp-pot-provider`, `imageio-ffmpeg`, `mutagen`) |
 | `build_installer.py` | Script que gera o instalador Windows |
 | `installer.nsi` | Script do NSIS usado pelo `build_installer.py` |
@@ -189,7 +190,46 @@ Este projeto é distribuído sob a [licença MIT](LICENSE).
 
 Toda vez que o app abre, um popup pede uma doação via Pix com QR Code
 e código copia e cola. Para configurar a chave que recebe as doações,
-preencha `PIX_CHAVE` no início do `app.py` (e-mail, telefone, CPF/CNPJ
+preencha `Configuracao.PIX_CHAVE` em `youtube_downloader/configuracao.py`
+(e-mail, telefone, CPF/CNPJ
 ou chave aleatória) — o QR Code é gerado automaticamente. Como
 alternativa, coloque uma imagem `qrcode-doacao.png` ao lado do `app.py`
-com o QR Code pronto; ela é usada quando `PIX_CHAVE` estiver vazia.
+com o QR Code pronto; ela é usada quando `Configuracao.PIX_CHAVE` estiver vazia.
+
+## Arquitetura
+
+O código é orientado a objetos e dividido em módulos: o `app.py` é só
+o ponto de entrada e cada classe vive no seu arquivo dentro do pacote
+`youtube_downloader/`:
+
+```
+app.py                          # ponto de entrada (main)
+youtube_downloader/
+├── __init__.py                 # exporta as classes principais
+├── configuracao.py             # Configuracao
+├── doacao_pix.py               # DoacaoPix
+├── ambiente.py                 # Ambiente
+├── registro.py                 # RegistroYtDlp
+├── provedor_po_token.py        # ProvedorPoToken
+├── conversor_midia.py          # ConversorMidia
+├── downloader.py               # Downloader
+├── popup_doacao.py             # PopupDoacao
+├── interface_grafica.py        # InterfaceGrafica
+└── terminal.py                 # AplicativoTerminal
+```
+
+| Classe | Responsabilidade |
+|---|---|
+| `Configuracao` | Constantes: formatos, qualidades, hosts permitidos e Pix |
+| `DoacaoPix` | Monta o código Pix copia e cola (BR Code + CRC16) |
+| `Ambiente` | Valida URL, localiza o ffmpeg e detecta runtimes JS |
+| `RegistroYtDlp` | Redireciona as mensagens do yt-dlp para a tela/terminal |
+| `ProvedorPoToken` | Garante o gerador local de PO Token via Docker |
+| `ConversorMidia` | Conversão e reparo explícitos com ffmpeg |
+| `Downloader` | Download sem login; compõe conversor e provedor de PO Token |
+| `PopupDoacao` | Popup de doação Pix exibido ao abrir a interface |
+| `InterfaceGrafica` | Janela principal (Tkinter), estado e ações |
+| `AplicativoTerminal` | Modo de linha de comando |
+
+A função `main()` do `app.py` só interpreta os argumentos e despacha
+para a interface gráfica ou para o modo terminal.
