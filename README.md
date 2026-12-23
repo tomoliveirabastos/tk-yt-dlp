@@ -180,3 +180,7 @@ Quem recebe o instalador gerado não precisa ter Python nem rodar
 - **"Dependência faltando" ao abrir**: rode
   `python -m pip install -r requirements.txt` na pasta do app e abra
   de novo.
+
+## Licença
+
+Este projeto é distribuído sob a [licença MIT](LICENSE).

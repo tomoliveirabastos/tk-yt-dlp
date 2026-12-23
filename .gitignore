@@ -1,11 +1,22 @@
-# Python-generated files
+# Python
 __pycache__/
-*.py[oc]
+*.py[cod]
+.venv/
+venv/
+
+# Build do instalador
 build/
 dist/
-wheels/
-*.egg-info
+*.exe
 
-# Virtual environments
-.venv
-YouTubeMusicDownloader-Setup*
+# Arquivos baixados/convertidos
+Downloads/
+*.part
+*.temp.mp4
+
+# Editores e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

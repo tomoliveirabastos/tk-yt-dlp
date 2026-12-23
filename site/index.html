@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Baixe áudio em MP3, M4A e OPUS ou vídeo completo em MP4 do YouTube, direto no seu computador. App gratuito para Windows." />
+    <link rel="icon" href="data:," />
+    <title>YouTube Music Downloader — baixe áudio e vídeo do YouTube</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bg: #0a0a0b;
+        --bg-2: #111113;
+        --panel: #17171a;
+        --panel-2: #1e1e22;
+        --line: #2a2a30;
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --faint: #71717a;
+        --red: #ff0033;
+        --red-dark: #d9002b;
+        --red-soft: rgba(255, 0, 51, 0.12);
+        --green: #22c55e;
+        --amber: #f59e0b;
+        --radius: 16px;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.55;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        overflow-x: hidden;
+      }
+      button, a.btn, summary, input { min-height: 2.25rem; }
+      a { color: inherit; }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+      /* ---------- topo ---------- */
+      .topbar {
+        position: sticky; top: 0; z-index: 20;
+        background: rgba(10, 10, 11, 0.86);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+      }
+      .topbar .wrap {
+        display: flex; align-items: center; gap: 8px;
+        min-height: 56px;
+      }
+      .topbar nav { display: flex; gap: 4px; margin-right: auto; flex-wrap: wrap; }
+      .topbar nav a {
+        text-decoration: none; color: var(--muted); font-weight: 600; font-size: 0.92rem;
+        padding: 8px 12px; border-radius: 999px; display: inline-flex; align-items: center;
+      }
+      .topbar nav a:hover { color: var(--text); background: var(--panel-2); }
+
+      .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+        background: var(--red); color: #fff; text-decoration: none; border: 0; cursor: pointer;
+        font-family: inherit; font-weight: 800; border-radius: 999px;
+        padding: 14px 28px; font-size: 1.02rem;
+        transition: background 0.15s ease, transform 0.15s ease;
+      }
+      .btn:hover { background: var(--red-dark); }
+      .btn:active { transform: scale(0.98); }
+      .btn.small { padding: 9px 18px; font-size: 0.92rem; }
+      .btn.ghost {
+        background: transparent; color: var(--text);
+        border: 1px solid var(--line);
+      }
+      .btn.ghost:hover { background: var(--panel-2); }
+      .btn svg { flex: none; }
+
+      /* ---------- hero ---------- */
+      .hero { position: relative; padding: 64px 0 56px; }
+      .hero::before {
+        content: ""; position: absolute; inset: 0; pointer-events: none;
+        background:
+          radial-gradient(640px 340px at 85% -60px, rgba(255, 0, 51, 0.22), transparent 65%),
+          radial-gradient(520px 300px at -80px 30%, rgba(255, 0, 51, 0.08), transparent 65%);
+      }
+      .hero-grid {
+        position: relative; display: grid; gap: 44px;
+        grid-template-columns: 1.05fr 0.95fr; align-items: center;
+      }
+      .hero-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+      .hero-brand img { width: 54px; height: 54px; border-radius: 13px; }
+      .hero-brand span { font-weight: 800; letter-spacing: 0.02em; color: var(--muted); font-size: 0.95rem; text-transform: uppercase; }
+      h1 {
+        margin: 0 0 18px; font-size: clamp(2.3rem, 6vw, 3.9rem);
+        line-height: 1.04; font-weight: 900; letter-spacing: -0.02em;
+      }
+      h1 .hl { color: var(--red); white-space: nowrap; }
+      .hero p.lead { margin: 0 0 30px; font-size: 1.13rem; color: var(--muted); max-width: 34rem; }
+      .hero p.lead strong { color: var(--text); }
+      .hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+      .hero-note { margin-top: 16px; font-size: 0.9rem; color: var(--faint); }
+      .hero-note b { color: var(--muted); }
+
+      /* prévia da interface do app */
+      .app-window {
+        background: #141416; border: 1px solid var(--line); border-radius: 14px;
+        box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+        padding: 22px; font-size: 0.88rem;
+      }
+      .app-window .aw-title { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.12rem; margin-bottom: 4px; }
+      .app-window .aw-title img { width: 26px; height: 26px; border-radius: 6px; }
+      .app-window .aw-sub { color: var(--muted); margin: 0 0 18px; font-size: 0.86rem; }
+      .aw-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; margin: 14px 0 6px; }
+      .aw-field {
+        background: #1d1d20; border: 1px solid #333338; border-radius: 6px;
+        padding: 10px 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .aw-field.link { border-color: var(--red); color: var(--muted); }
+      .aw-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+      .aw-row .aw-row-label { color: var(--muted); margin-right: 2px; }
+      .chip {
+        border: 1px solid #3a3a40; border-radius: 6px; padding: 6px 12px;
+        font-weight: 700; font-size: 0.82rem; color: var(--text); background: #1d1d20;
+      }
+      .chip.on { background: var(--red); border-color: var(--red); color: #fff; }
+      .aw-download {
+        margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap;
+      }
+      .aw-download .main {
+        background: var(--red); color: #fff; font-weight: 800; border-radius: 8px; padding: 12px 22px;
+      }
+      .aw-download .side {
+        border: 1px solid #3a3a40; border-radius: 8px; padding: 12px 16px; color: var(--muted); font-weight: 600;
+      }
+      .aw-progress { margin-top: 18px; height: 8px; border-radius: 99px; background: #26262b; overflow: hidden; }
+      .aw-progress i { display: block; height: 100%; width: 72%; background: var(--red); border-radius: 99px; }
+      .aw-status { margin-top: 10px; color: var(--muted); font-size: 0.84rem; }
+      .aw-status b { color: var(--green); }
+
+      /* ---------- faixa de destaques ---------- */
+      .strip { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg-2); }
+      .strip .wrap {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding-top: 22px; padding-bottom: 22px;
+      }
+      .strip div { text-align: center; }
+      .strip b { display: block; font-size: 1.18rem; font-weight: 900; }
+      .strip b em { color: var(--red); font-style: normal; }
+      .strip span { color: var(--muted); font-size: 0.86rem; }
+
+      /* ---------- seções ---------- */
+      section { padding: 68px 0 8px; }
+      h2 { margin: 0 0 12px; font-size: clamp(1.7rem, 4vw, 2.4rem); font-weight: 900; letter-spacing: -0.015em; }
+      .section-lead { margin: 0 0 36px; color: var(--muted); max-width: 42rem; font-size: 1.04rem; }
+
+      .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .card {
+        background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 24px;
+      }
+      .card .icon {
+        width: 44px; height: 44px; border-radius: 12px; background: var(--red-soft);
+        display: grid; place-items: center; margin-bottom: 16px; color: var(--red);
+      }
+      .card h3 { margin: 0 0 8px; font-size: 1.08rem; font-weight: 800; }
+      .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+      .card p b { color: var(--text); }
+
+      .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: passo; }
+      .step {
+        background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 24px;
+        position: relative;
+      }
+      .step::before {
+        counter-increment: passo; content: counter(passo);
+        display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+        background: var(--red); color: #fff; font-weight: 900; font-size: 1.1rem; margin-bottom: 16px;
+      }
+      .step h3 { margin: 0 0 8px; font-size: 1.08rem; font-weight: 800; }
+      .step p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+      .step p b { color: var(--text); }
+
+      /* ---------- download ---------- */
+      .download-box {
+        background: linear-gradient(160deg, #1b1b1f, #121214);
+        border: 1px solid var(--line); border-radius: 20px; padding: 36px;
+        display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 36px;
+      }
+      .download-box h3 { margin: 0 0 6px; font-size: 1.45rem; font-weight: 900; }
+      .download-box .file { color: var(--muted); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.9rem; margin: 0 0 24px; word-break: break-all; }
+      .specs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+      .specs li { display: flex; gap: 12px; color: var(--muted); font-size: 0.97rem; }
+      .specs li b { color: var(--text); }
+      .specs svg { flex: none; margin-top: 3px; color: var(--green); }
+      .smartscreen {
+        background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.35);
+        border-radius: 14px; padding: 20px; align-self: start;
+      }
+      .smartscreen h4 { margin: 0 0 8px; font-size: 1rem; font-weight: 800; color: var(--amber); display: flex; gap: 8px; align-items: center; }
+      .smartscreen p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+      .smartscreen p b { color: var(--text); }
+      .download-cta { margin-top: 26px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+      .download-cta span { color: var(--faint); font-size: 0.88rem; }
+
+      /* ---------- doação ---------- */
+      .donate-box {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
+        padding: 36px; display: grid; grid-template-columns: 1fr auto; gap: 40px; align-items: start;
+      }
+      .donate-box p.intro { margin: 0 0 18px; color: var(--muted); max-width: 30rem; font-size: 1.02rem; }
+      .donate-box p.intro b { color: var(--text); }
+      .donate-box p.intro:last-child { margin-bottom: 0; }
+      .qr-area { text-align: center; margin: 0; }
+      .qr-frame {
+        width: 248px; height: 248px; margin: 0 auto; border-radius: 18px;
+        background: #fff; display: grid; place-items: center; padding: 14px;
+      }
+      .qr-frame img { width: 100%; height: 100%; display: block; object-fit: contain; }
+      .qr-caption { margin-top: 14px; color: var(--muted); font-size: 0.92rem; }
+      .qr-caption b { color: var(--text); }
+
+      footer {
+        margin-top: 76px; border-top: 1px solid var(--line); background: var(--bg-2);
+        padding: 36px 0 44px; color: var(--faint); font-size: 0.9rem;
+      }
+      footer .wrap { display: grid; gap: 10px; }
+      footer p { margin: 0; max-width: 52rem; }
+      footer b { color: var(--muted); }
+
+      @media (max-width: 900px) {
+        .hero { padding: 44px 0 44px; }
+        .hero-grid { grid-template-columns: 1fr; gap: 36px; }
+        .cards { grid-template-columns: repeat(2, 1fr); }
+        .download-box, .donate-box { grid-template-columns: 1fr; padding: 28px 22px; }
+        .qr-area { order: -1; }
+      }
+      @media (max-width: 600px) {
+        .cards, .steps { grid-template-columns: 1fr; }
+        .strip .wrap { grid-template-columns: repeat(2, 1fr); gap: 20px 12px; }
+        .topbar nav { display: none; }
+        .topbar .wrap { justify-content: flex-end; }
+        .btn.small { white-space: nowrap; }
+        .hero-ctas .btn { width: 100%; }
+        section { padding-top: 52px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        .btn { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <nav aria-label="Seções da página">
+          <a href="#recursos">Recursos</a>
+          <a href="#como-funciona">Como funciona</a>
+          <a href="#doacao">Doação</a>
+        </nav>
+        <a class="btn small download-btn" href="../YouTubeMusicDownloader-Setup.exe" download>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>
+          Baixar grátis
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <!-- ================= HERO ================= -->
+      <div class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <div class="hero-brand">
+              <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AAAm80lEQVR4nO3deZwcVbn/8ad6nZ59JgEmbBeyQUhCICySkMhy4QISEjbZdwOyiYiAoijKD65sJga4EEAwAgIKV2VVw5UlrAGNsoSIQCABIdtMMpmtp3u6+/eHBIaZ7pnunqo6dc75vP+aV1d39dM1Xef51qnqbhEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAUjuoCbNbU1JRTXQMAqLZq1Sp6kQJsdI/R5AGgfIQD77BhXUSzBwDvEQrcwUYcAho+AKhHICgPG60ENHwACD4CQXHYSIOg6QOAvggDhbFhCqDxA4A5CAL9sUF6oekDgPkIA//GRhAaPwDYyPYgYPWLp/EDAGwNAla+aBo/AKAv24KAVS+Wxg8AGIwtQcCKF0njBwCUyvQgYPSLo/EDAIbK1CAQUl2AV2j+AAA3mNpPjEs1pv6jAADqmTQbYNQMAM0fAOAlk/qMEUnGpH8IAEAPus8GaD8DQPMHAKige//ROgDovvEBAHrTuQ9pOX2h8wYHAJhJt1MC2s0A0PwBAEGkW3/SKgDotnEBAHbRqU9pEwB02qgAAHvp0q8Cf75Clw0JAEBfQb4uINAzADR/AIDOgtzHAhsAgrzRAAAoVlD7WSADQFA3FgAA5QhiXwtcAAjiRgIAYKiC1t8CFQCCtnEAAHBTkPpcYAJAkDYKAABeCUq/C0QACMrGAADAD0Hoe8oDQBA2AgAAflPd/5QHAAAA4D+lAUB1+gEAQCWVfVBZAKD5AwCgrh8qCQA0fwAAPqeiL/oeAGj+AAD053d/5CJAAAAs5GsA4OgfAIDC/OyTvgUAmj8AAIPzq1/6EgBo/gAAFM+Pvsk1AAAAWMjzAMDRPwAApfO6f3oaAGj+AACUz8s+yikAAAAs5FkA4OgfAICh86qfehIAaP4AALjHi77KKQAAACzkegDg6B8AAPe53V+ZAQAAwEKuBgCO/gEA8I6bfZYZAAAALORaAODoHwAA77nVb5kBAADAQq4EAI7+AQDwjxt9lxkAAAAsNOQAwNE/AAD+G2r/ZQYAAAALDSkAcPQPAIA6Q+nDzAAAAGAhAgAAABYqOwAw/Q8AgHrl9mNmAAAAsFBZAYCjfwAAgqOcvswMAAAAFiIAAABgoZIDANP/AAAET6n9mRkAAAAsRAAAAMBCBAAAACxUUgDg/D8AAMFVSp9mBgAAAAsRAAAAsBABAAAACxUdADj/DwBA8BXbr5kBAADAQgQAAAAsRAAAAMBCBAAAACxUVADgAkAAAPRRTN9mBgAAAAsRAAAAsBABAAAACxEAAACwEAEAAAALEQAAALDQoAGAjwACAKCfwfo3MwAAAFiIAAAAgIUIAAAAWIgAAACAhQgAAABYiAAAAICFCAAAAFiIAAAAgIUIAAAAWIgAAACAhSKqCwDgniUJ77+5e3KX4/lzAPAeAQDQhB/NvRjF1EFIAIKPAAAEjJ+NvvbyKyWy/ciCy9efN1tyyWTJ6y30GggGQHAQAACFVB/Vx/bcS6ITdi64PDJytKTfetO158v3egkFgBoEAMBHqht+qSKjxrgaAPLpu00IBIA/CACAh3Rr+H1FRo/x/TkJBIA/CACAy3Rv+r1FRo9VXcIXtidhAHAPAQBwgUlNvzcVMwADIQwA7iEAAGUyten3Ft5upEgkKtKTVl1KP4QBYGgIAEAJbGj6vTnRqETHjJX0sqWqSxkQYQAoHQEAGIRtTb+vyPgJgQ8AvREGgOLwWwBAAUsSOeubv4hIdNwE1SWUjf8hUBgzAEAfNIwvio6fqLqEIdv0P2VGAPgcAQAQmv5AojuNF3EckZz+24jTA8DnOAUAqzFFPDinumbA3wvQFf972I4AACsx+JcmNnkP1SV4hvcCbEUAgFUY7MsTnby76hI8x3sDtuEaAFiBgX1oYhYEgE24YBC2IADAaDR+d0RGjxWnukZy7W2qS/ENQQCm4xQAjEXzd1EoJLHdzb0OYCC8j2AqAgCMw7lcb8SnTlddgjK8p2AiTgHAGAzQ3ort/WXVJSjHaQGYhAAA7dH4/RHdcScJNQ6TbEuz6lKUIwjABJwCgNZo/j5yHIlN2Vt1FYHC+w86IwBAS5yTVaNivwNUlxA4vBehKwIAtMNgq078Pw8SCXPmMB/el9ANAQDa4EhLvVBdncT3mqq6jMDiPQqdEACgBQbV4Kg4+CuqSwg83q/QAQEAgcdgGiwVBx4iEmLoGAzvWwQdezECi+nUYAptvoXEp++rugwt8B5GkBEAEEgMmsFWeewJqkvQCu9nBBEBAIHDYBl8FQccJKHGYarL0ArvawQNAQCBwXSpRiJRSRx5jOoqtMN7HEFCAEAgMCjqp/L4k0Qcvgq3HLzfEQQEACjHYKinyPajpOLAg1WXoS3e91CNAAClGAT1VnXWeapL0Brvf6hEAIASnAs1Q2zy7hLb40uqy9Aa+wJUIQDAdwx2Zqn++vmqSzAC+wX8RgCArxjkzBPf/0CJTtpVdRlGYP+AnwgA8A2Dm7lqL71cdQnGYD+BXwgA8AWDmtliU/aW+D77qy7DGOwv8AMBAJ5jMLNDzSXf43sBXMR+A68RAOApBjF7RHeaIIkjv6q6DKOw/8BLBAB4hsHLPrXf/aGEautUl2EU9iN4hQAATzBo2Sk0bLjUXHKZ6jKMw/4ELxAA4DoGK7tVHn+KRCdOUl2Gcdiv4DYCAFzFIAUJhaTuqutEQgwvbmP/gpvYQ+EaBidsEp04Sapmn626DCOxn8EtBAC4gkEJfdVc9F2JjBmrugwjsb/BDQQADBmDEfJxYjGpv+EmkXBEdSlGYr/DUBEAMCQMQhhIdOIkqT73AtVlGIv9D0NBAEDZGHxQjJpvfEuiEyaqLsNY7IcoFwEAZWHQQdEiUam/8TZxKqtUV2Is9keUgwAAwHOR7UZK3dXXqS4DQC8EAJSMow2UIzHrKEkcfazqMozFfolSEQBQEgYZDEXdj34ikVGjVZdhLPZPlIIAgKIxuGConMpKabj5DnESCdWlGIv9FMUiAKAoDCpwS2SHcVJ3zVzVZRiN/RXFIAAA8F3isMOlavY5qssArEYAwKA4moAXar9zucSmTFNdhrHYbzEYAgAGxCACz4TD0nDz7RLeamvVlRiL/RcDIQCgIAYPeC3U0CgN83/BRYEeYj9GIQQAAEpFx0+U+p/dKhJiOAL8xB6HvDhqgJ8qDjxYai/7oeoyjMX+jHwIAOiHwQIqVH3tbKk88VTVZRiL/Rp9EQDwBQwSUKnuR1dL/Mv7qS7DWOzf6I0AACA4whFpuPl2iYzdUXUlgPEIAPgMRwcIAqe6Rhrv+pWEhm+muhQjsZ9jEwIARIRBAcES3nIrabzjbnEqKlSXYiT2d4gQAAAEVHTSrlI/52YRx1FdCmAkAgA4GkBgVRw8Q2ou+b7qMozEfg8CgOUYBBB01WefL5XHnKC6DCOx/9uNAAAg8OquupYfDgJcRgCwGOkf2ohEpeHWOyUyarTqSozDOGAvAgAALYRq66Txzl9JqKFRdSmAEQgAliL1Q0fhbf9DGm5fIE4sproUozAe2IkAAEArsd32lLpr56ouA9AeAcBCpH3oLjHrKKn+5sWqyzAK44J9CACWYSeHKWq+ebEkZh6pugyjMD7YhQAAQFt1186V6C6TVZcBaIkAYBHSPUzjxOPSeNsCCTeNUF2KMRgn7EEAAKC10GabS8Ptd4uTSKguBdAKAcASpHqUI/XKy5JZ+YHkkknVpQwoOmGi1N9wEz8c5BLGCztEVBcAILiajzv8s79D9fUSHrGVRHYYJ9FxO0lkx50kOm68hIZvpq7AXioOmSE1F3xb2ubdoLoUQAsEAAuQ5uGG7IYNkt2wQdLLlkrX7z+/PbLdSIntPV3iU6dLbK+9JdTQoKzG6gu+Lel33pbkE48qq8EUSxI5mdzFjIrJCAAAhqTng+XS88Fy6fzVL0VCIYnturskZh4hFYfM8H92wHGk/vobpXnlB5J+8w1/nxvQDNcAGI6jf/gqm5XUX1+R1isuk9VTdpGWU46Vrt8/JLl02rcSnERCGm6/W0LDhvv2nKZi/DAbAQCANzIZ6X7+Wdlw0fmyZtpu0n7THMk2r/PlqcNNI6ThpttFwmFfng/QEQHAYKR3BEV27Rppm3udrNl7srR+72LJfPKx588Z22uq1H7ncs+fx3SMI+YiAADwTS6Vks4H7pW1++0lG6+6QrItzZ4+X9Xsc6Ti0JmePgegKwIAAN/lUinpuOs2WfPlPaX95rmeXiNQf+3PJDJmB8/WD+iKAGAopu2gg1xnh7TNuVbWHbKvpF5+0ZPncCorpWH+XeJU13iyfhswnpiJAABAuZ7l70nzCUfKhksukOz6FtfXH9l+lNT/lG8KBHojABiItA5ddf3vb2TtIftJ9wuLXF93xYEHS/W533R9vbZgXDEPAQBAoGTXrJaWU46Vtmv/n0iPu9cG1HzrUolP28fVdQK6IgAYhpQOI+Ry0n7b/8i6o2ZI5sOV7q03FJL6ebdKeMSW7q3TIowvZiEAAAis9BuvybrDD5LUSy+4ts5QQ6M0/M/PxYlGXVsnoCMCAIBAy65fL82nHCud9/zCtXVGd5ksNZdd4dr6AB0RAAzC9ByMlemR1isuk9bvXyKSybiyyqrTZkt83/90ZV02YZwxBwEAgDY6779H1p99uuSSSVfWV3/9PP9/sRAICAIAAK0k/7xQWk49VnJtG4e8rtCw4VJ//TwXqgL0QwAwBNNysEnq1cXSfNwRkl27Zsjriu+zv1Qee6ILVdmD8cYMBAAAWkovWyrNJx3tyg8K1X7/RxJuGuFCVYA+CAAAtNXzzj+l5aSvSnbDhiGtx6mukbqf/NSdogBNEAAMwHQcbJb+x1vScspXJbuxdUjrie+zvyQOP9qlqszHuKM/AgAA7aXffEPWf+1kyaVSQ1pP7feuEKem1qWqgGAjAAAwQuqvr0jrxd8QyZV/ZBoavpnUfOtSF6sCgosAoDmm4YDPdT32sLRdf/WQ1lF18ukSHTfepYrMxvijNwIAAKO0z79ZOh+4t/wVhMNSe/mP3SsICCgCAADjbLziMkm//veyHx+bMk3i++7vXkFAABEANMb0G5BfLp2W9efNHtLHA2u/8wOREEPkYBiH9MW7G4CRMv/6SDZcdG7ZFwVGdhjHxwJhNAIAAGN1P/OUtN92c9mPrz7/QpFw2L2CgAAhAAAwWvvc6yT9j7fKemxku5GSmHG4uwUBAUEA0BTn3YDi5NJpaf32NySXTpf1+Orzv8W1AINgPNIT72oAxksvWyrtN5b3Xf+RUaOl4oCDXK4IUI8AAMAK7fNvkvRbb5b12KrTz3K5GkA9AgAAO2QysvGHl5X1qYDYl6ZIdPxED4oC1CEAaIjzbUB5Uktela7fPljWY6tOne1yNWZhXNIPAQCAVTZec2VZPx1ccehMcaprPKgIUIMAAMAq2eZ10n7T3JIf5yQSkph5hAcVAWoQAABYp/PeX0hm1SclP67ymBM8qAZQgwAAwDq57u6yPhYY3XkXiYwe40FFgP8IAJrhQhvAHZ0PPiA9Hywv+XEVh87yoBozMD7phQAAwE6ZHmn/2Q0lPyxBAIAhCAAArNX1+MOS+ejDkh4TGT1GImN39KgiwD8EAAD2ymSk4875JT+MrwaGCQgAAKzW+Zv7JLt+fUmPie9/gEfVAP4hAACwWq6rSzrvuaukx8R22U1CDQ0eVQT4gwCgEa6wBbzR+cC9IplM8Q8IhSQ+bR/vCtIY45Q+CAAArJdZ9Ykkn3qypMfEvjTVo2oAfxAAAEBEOu+/u6T7EwCgOwIAAIhI96JnSvpIYGTUaAkN38zDigBvEQAAQEQkm5WuR35b0kNiu+3hUTGA9wgAAPCprkd/X9L9oxN29qYQwAcEAAD4VM/by6TnnbeLvn904iQPqwG8RQAAgF66Hnu46PsSAKAzAgAA9JL84+NF3zfU0CihYcM9rAbwDgFAE3y5BuCPnnfelswnHxd9/8io0R5WoyfGKz0QAACgj+5nnyr6vpFRYzysBPAOAQAA+uh+9umi7xvZfqSHlQDeIQAAQB/dLz4nks0Wdd/wllt7XA3gDQIAAPSRa9soPe+9U9R9Q00jPK4G8AYBAADySP3tr0XdL7zlVh5XAniDAAAAeaSLDQCb8XsA0BMBAADySP19SXF3DEfEqazythjAAwQAAMgjs/xdkUymqPuG6uo8rgZwHwEAAPLIpdPS89HKou4bqqv3thjAAwQAACig593iPgngVFZ6XAngPgIAABSQee/d4u4YjXpbCOABAgAAFJBZs6qo+znRmMeVAO4jAABAAdk1q4u7YyTibSGABwgAAFBAptgAUOSnBYAgIQAAQAHZtWuLul8u1e1xJYD7CAAAUECuq7O4+6VSHlcCuI8AAAAF5LqTxd2RAAANEQAAoIBcsrgAkG3d4G0hgAcIAABQQK67uHP72ZYWjysB3EcAAIBCQuFB75JLpSTX2eFDMYC7CAAAUIATG/wLfrLrOfqHnggAAFCAEy8iAHzysQ+VAO4jAABAIUV8xW/mXx/5UAjgPgIAABQQqq0d9D49H33oQyWA+wgAmpjc5aguAbBOqKFx0PtkCAD9MF7pgQAAAAWEGocNep+e5UX+ZDAQMAQAACggVN8w6H163nnbh0oA9xEAAKCAUNOIAZdn17dIdl1xPxgEBA0BAAAKiGy97YDLe/7J0T/0RQAAgALCW28z4PL0sqU+VQK4jwAAAAUMGgBe+5tPlQDuIwAAQB5OPC7hQa4BSP99iU/VAO4jAABAHpExY0XChX8MKLthg/SseN/HigB3EQA0wpdrAP6JjB034HKO/vNjnNIHAQAA8ojusOOAy1OLX/CpEsAbBAAAyCMybvyAy7tfIgBAbwQAAOjLcSQ2adeCi3PtbZJe+oaPBQHuIwAAQB+R0WPFqSn8S4CpV14WyWR8rAhwHwEAAPqITd59wOXdzz3jSx2AlwgAmuEKW8B70UECQPLp//OpEr0wPumFAAAAfcSnTCu4rOfddySzcoWP1QDeIAAAQC+R/9h+wK8A7n76SR+rAbxDAACAXmLTvjzg8uRTBACYgQAAAL3E955ecFm2eZ2k/vKKj9UA3iEAaIgLbQBvONGoxKftU3B58k9P8PG/AhiX9EMAAIBPxaZOF6e6puDy5BOP+lgN4C0CAAB8quKAgwouy65vke7FL/pYDeAtAgAAiIg4jsQHCADJJx5l+h9GIQBoivNtgLtiu+4m4S2aCi7v+t1DPlajF8YjPREAAEBEErOOKrisZ8X7klryqo/VAN4jAABAOCIVh84suJijf5iIAADAevHp+0iocVj+hbmcdP3uQX8LAnxAANAY590AdyQOLzz9n3r5Bcl8uNLHavTCOKQvAgAAq4Vq66Tiv75ScHnHfXf7WA3gHwIAAKtVzDpSnIqKvMuyzeuke+EffK4I8AcBQHNMvwFDU3nMCQWXdT70a8ml0z5WoxfGH70RAABYKzphokTHT8y/MJeTrgfu9bcgwEcEAADWqjz2xILLup99WnpWvO9jNYC/CAAGYBoOKJ1TUSGJmUcWXN6x4A4fq9EP447+CAAArFTxlZni1NTmXdbz3rvS/dwzvtYD+I0AAMBKA13817HgDpFczsdqAP8RAAzBdBxQvMh2IyW25155l2VbW/nmv0Ew3piBAADAOpUnnVpwWeevFkius9PHagA1CAAArOJUVEjiqOPyLst1d0vHgp/7XBGgBgHAIEzLAYNLzDhcQnV1eZd1PXS/ZNet9bkivTDOmIMAAMAqlSefnn9BJiPtd8z3txhAIQIAAGtEJ06S6MRJeZd1/eExyaz8wN+CAIUIAIZheg4orOrkM/IvyOWk45Z5/hajIcYXsxAAAFghVFcnFTNm5V2WXPiEpP/xls8VAWoRAAxESgf6Sxx9fP6f/c3lpP3GOf4XpBnGFfMQAACYz3Gk8sRT8i5KPvlHSS9b6nNBgHoEAEOR1oHPxfc7QCLbjcy7rP0mjv4Hw3hiJgIAAONVnXFW3tuTf3pC0kvf8LkaIBgIAACMFhm7o8SnTu+/IJuVtjnX+F8QEBAEAIMxbQcUPvrv+t1D0vPOP32uRj+MI+YiAAAwVqihURKzjup3ey6dlrZ51yuoCAgOAoDhSO+wWeWJp4oTj/e7vfP+eyTz0YcKKtIL44fZCAAAzBSJStVJp/W7OdfZIe03z/W/HiBgCAAWIMXDRokZsyS0+Rb9bm+//RZ+8a8IjBvmIwAAMFK+i/+ya1ZLxx23KKgGCB4CgCVI87BJfOp0iU7Yud/tbXOulVxXl4KK9MJ4YQcCAADjVH39vH639by9TDofekBBNUAwEQAsQqqHDaLjxkt8+r79bt/4kytFsln/C9IM44Q9CAAAjFJ19vn9but++v+ke9HTCqoBgosAYBnSPUwW3mprSXzlsC/e2JOWjVddoaYgzTA+2IUAYCF2cpiqavY5IuHIF27r+MUd0vP+e4oq0gfjgn0IAACMEKqvl8qvHv+F27Lr1krbTXzpD5BPZPC7wESTuxxZksipLgMiIuGwhGrrxKmqEqeySkLV1eJUVomEw5JLdYt0pySXTkmus0OyLc2SbW3lYrY8Kk/5mjiVlV+4re36/5Zce5uiivTB0b+dCACAT5xYTKI77yqRHcdJZLvtJbLdSAlvN1Ii224rEokWv6JMRrIb1kvmk0+k5/33JLP8XelZ/p6kX/+79Kx437sXEHCpF5+Xljdf//yGbFa6n31KXUFAwBEALMYsgLecREJiu+0psT33ktieUyQ6ade8P0xTsnBYQsOGS2jYcIlOmPiFRdnmdZJa8hfpXvSMJBc+Idm1a4b+fJpI/WWx6hK0xNG/vQgAgIuceFzi+x4giRmzJL7/geIkEr4+f2jYcKk48GCpOPBgqfvxf0tqyavS9eAD0vXw/0oulfK1FgDBNmj0a2pq4hDRcMwCDJHjSHz6vpI44mipOOAgcaqqVVfUT7Z5nXTcu0A67rhVcp0dn90+/JGFeb8yd5NPRjb5UR4U4ejffKtWrSr4T+ZTAGAQKJNTWSmVJ54mmy18ThoX3C+JWUcFsvmL/HtmoOabF8vmT70oiSOPEXH4n9uO/R6cAgBKFG4aIVWnnymJY0+UUG2d6nJKEtp8C6m/4UZJHDpTNlzU//vyAdiDUwD4DKcCBhZqaJDqcy6QypPPcOdiPsUyH30oEo1KeIvC0/ycAjATR//2GOgUADMA+AyfCsjPqayUqtPPkuqzzhWnplZ1Oa4Jb72N6hKgAM0fmxAAgAEkZh4ptZf/WELDN1NdCgC4igCAL2AW4N/CW24ldVddL/F991ddCuAajv7RG58CQD9WDxKhkFSdNls2W7iI5g+jWL1fIy9mAJCXjTMB4aYRUj9vvsT2+JLqUgBX0fyRDwEAEJH4tH2k/me3SKhxmOpSAMAXnAJAQVYcNYRCUnPhJdK44H6aP4xkxX6MsjADgAGZfCrAqamVhlt+LvG9v6y6FMATNH8MhBkADMrEQSTcNEKG/+Zhmj+MZeJ+C3cxAwDrREaPkcYFD0h4y61UlwIAyjADgKKYcjQR221PGfbgYzR/GM2U/RXeIgCgaLoPKrHJe0jj3b+WUJ1eP+ADlEL3/RT+IQCgJLoOLtGdJkjDXfeKk0ioLgXwjK77J9QgAKBkug0yke1HSeMvH9Dup3uBUui2X0I9AgCMFh6xpTTe+6CEhg1XXQoABAoBAGXR4WjDicWk4bYFEh6xpepSAE/psD8ieAgAKFvQB53aK6+R6ISdVZcBeCro+yGCiwCAIQnq4FN5zAlSecwJqssAPBXU/Q96IABgyII2CEUn7Cy1V16jugz95cz8CmhTBG2/g34IAHBFUAYjJxqV+p/eLE4sproU7eWSSdUloICg7G/QGwEArgnCoFR93oUSGTNWdRlGyCW7VJeAPIKwn8EMBAC4SuXgFBkzVqrOuUDZ85sm19GhugT0QfOHmwgAcJ2SQSoUkrqfzBEnGvX/uQ2VWbNKdQnoheYPtxEA4Am/B6vKo4+T2OTdfX1O02X+9ZHqEvApmj+8QACAZ/watJx4XKovvMSX57JJ5qMPVZcAofnDOwQAeMqPwavy5DMk3DTC8+exTc8/lqkuwXo0f3iJAADPeTqIRaJSdcZZ3q3fYqnX/qa6BKvR/OE1AgB84dVglph1BEf/Hsi2tkpm5Qeqy7AWzR9+IADAN14MapXHn+L6OiGSevl51SVYi+YPvxAA4Cs3B7fIqNFc+e+R7j8/qboEK9H84ScCAHzn1iCXmHG4K+tBH7mcJJ/5s+oqrEPzh98iqguAnTYNdksS5f/gTPy/DnGrHPSSevkFya5bq7oMa9D4oQozAFCq3MEvtPkWEh033uVqICLS+ev7VJdgDZo/VCIAQLlyBsH4nnt5UAmyra2S/NPjqsuwAs0fqhEAEAilDobR3fb0qBK7dd5/t+S6u1WXYTyaP4KAawAQGKVcF8D0v/tyyaR03Hmb6jKMRuNHkDADgMApZpCMjNnBh0rs0nn/PZJtXqe6DGPR/BE0BAAE0kCDpVNZJaGGBh+rMV+ubaO03zJPdRnGovkjiDgFgMAqdEogvEWTinKM1nbjHI7+PUDjR5AxA4DA6zuIhhoaFVVipp7l70nHL+9UXYZxaP4IOgIAtNB7MHUqKhRWYphsVlovvVCkJ626EqPQ/KEDTgFAG5sG1aWxmOJKzNF+x62SWvKq6jKMQeOHTpgBgHa+3pZSXYIRet5eJu1zr1VdhjFo/tANMwDQTmdnp+oStJdrb5P153xNcinC1FDR+KErZgCgnfb2dtUl6C2Xkw0XXyA9HyxXXYn2aP7QGTMA0M7HH3+sugSttd88V5IL/6C6DK3R+GECZgCgnfb2dlm3js+sl6Prt7+RtrnXqS5DW5O7HJo/jEEAgJaWL2f6ulTdzz8rG777bdVlaInGDxMRAKClV1/lo2ulSL26WNaffQaf9y8DjR+mIgBASy+88ILqErSRenWxtJx+guQ6O1SXohWO+mE6LgKElhYvXixdXV2SSCRUlxJoqZdekJYzT6H5l4CmD1swAwAtdXZ2yuOPP666jEDrevR30nLacTT/InHED9sQAKCt++67T3UJgdVx+y2y4cJzJZfmnP9gaPywFQEA2nrppZdkyZIlqssIlFwyKRsuOl82XnOlSC43+AMsRuOH7QgA0NrVV1+tuoTAyKxcIc1HHSpdv39IdSmBtanp0/gBAgA09+KLL3ItgIh0PfJbWXvYgZJetlR1KYFE0wf6G3SPaGpqYh4RgdbQ0CBPPfWUNDU1qS7Fd9kNG6T1B5dK8vFHVJcSSDR92G7VqlUFdwJmAKC99evXy3nnnSdpyy54Sz7+iKw9eB+afx9M8wPFYQYAxjjssMNk/vz5EgqZnWszKz+Q1h98V7qfe0Z1KYFBswfyG2gGgC8CgjEeffRRicfjMmfOHIlGo6rLcV22tVXab5knnb/8ueRSKdXlKEfTB4aGGQAYZ8qUKXLXXXdJfX296lJckUsmpfPuu6T9lnmS3diquhylaPpAaQaaASAAwEjbbLONzJs3T6ZMmaK6lLLl2jZKx70LpOOu2yXbbO/PH9P0gfIRAGAlx3Fk9uzZcumll0p1dbXqcorWs+J96bz/Hum87x7JtbepLsd3NHzAPQQAWG348OFyySWXyIknnijhcFh1OXnlursl+eQfpeuBe6X7peet+hY/Gj7gHQIAICLbbrutnHnmmXL88cdLVVWV6nIkmUzK008/LY899pgsXLhQ2tvbRURkScLcXY5mD/iLAAD0UltbKzNmzJAjjjhCpk6d6tvHBrPZrLz11luyaNEiWbRokSxevFiSyWTRj9cpGNDogWAgAAAFNDY2yrRp02T69Omyxx57yKhRoyQSGfqnYzs6OmTFihXy9ttvy+uvvy6vvfaavPHGG58d5XvFj5BAcwf0QQAAihSNRmXs2LEycuRIaWpqkqamJmloaJCKigqpqKiQcDgs6XRauru7JZ1OS2dnp7S0tEhzc7OsW7dOVq9eLStWrJDVq1erfikAQAAAAMBG/BYAAAD4AgIAAAAWIgAAAGAhAgAAABYiAAAAYCECAAAAFiIAAABgIQIAAAAWIgAAAGChQQPAQN8iBAAAgmmw/s0MAAAAFiIAAABgIQIAAAAWIgAAAGAhAgAAABYiAAAAYKGiAgAfBQQAQB/F9G1mAAAAsBABAAAACxEAAACwEAEAAAALFR0AuBAQAIDgK7ZfMwMAAICFCAAAAFiIAAAAgIVKCgBcBwAAQHCV0qeZAQAAwEIEAAAALEQAAADAQiUHAK4DAAAgeErtz8wAAABgIQIAAAAWKisAcBoAAIDgKKcvMwMAAICFyg4AzAIAAKBeuf2YGQAAACxEAAAAwEJDCgCcBgAAQJ2h9GFmAAAAsNCQAwCzAAAA+G+o/ZcZAAAALORKAGAWAAAA/7jRd5kBAADAQq4FAGYBAADwnlv9lhkAAAAs5GoAYBYAAADvuNlnmQEAAMBCrgcAZgEAAHCf2/2VGQAAACzkSQBgFgAAAPd40Vc9mwEgBAAAMHRe9VNOAQAAYCFPAwCzAAAAlM/LPur5DAAhAACA0nndPzkFAACAhXwJAMwCAABQPD/6pm8zAIQAAAAG51e/9PUUACEAAIDC/OyTXAMAAICFfA8AzAIAANCf3/1RyQwAIQAAgM+p6IvKTgEQAgAAUNcPlV4DQAgAANhMZR/kIkAAACykPAAwCwAAsJHq/qc8AIio3wgAAPgpCH0vEAFAJBgbAwAArwWl3wUmAIgEZ6MAAOCFIPW5QAUAkWBtHAAA3BK0/ha4ACASvI0EAMBQBLGvBTIAiARzYwEAUKqg9rPABgCR4G40AACKEeQ+FtjC+mpqasqprgEAgGIEufFvEugZgN502JgAAOjSr7QJACL6bFQAgJ106lNaBQARvTYuAMAeuvUnrYrti+sCAACq6db4N9FuBqA3XTc6AMAMOvchrQOAiN4bHwCgL937j9bF98UpAQCA13Rv/JtoPwPQmyn/FABAMJnUZ4x5IX0xGwAAcItJjX8To2YAejPxnwUA8J+p/cTIF9UXswEAgFKZ2vg3MfrF9UUQAAAMxvTGv4kVL7IvggAAoC9bGv8mVr3YvggCAADbGv8mVr7ovggCAGAfWxv/Jla/+L4IAgBgPtsb/yZshAIIAwBgDpp+f2yQQRAEAEBfNP7C2DAlIAwAQPDR9IvDRhoCAgEAqEfDLw8bzUUEAgDwHg3fHWxEjxEKAKB8NHvvsGEVIhwAAE0eAAAAAAAAAAAAAAAAAAAAAAAAAACgj/8PcFNDvAf2zzYAAAAASUVORK5CYII=" alt="Ícone do YouTube Music Downloader" />
+              <span>YouTube Music Downloader</span>
+            </div>
+            <h1>Baixe do YouTube em <span class="hl">poucos cliques</span>.</h1>
+            <p class="lead">
+              Cole o link e baixe <strong>áudio em MP3, M4A ou OPUS</strong> ou o
+              <strong>vídeo completo em MP4</strong> — direto no seu computador,
+              sem complicação e sem instalar nada além do próprio app.
+            </p>
+            <div class="hero-ctas">
+              <a class="btn download-btn" href="../YouTubeMusicDownloader-Setup.exe" download>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>
+                Baixar para Windows
+              </a>
+              <a class="btn ghost" href="#como-funciona">Como funciona</a>
+            </div>
+            <p class="hero-note"><b>Grátis</b> · Windows 64 bits · cerca de 39 MB · não precisa de Python</p>
+          </div>
+
+          <div class="app-window" aria-hidden="true">
+            <div class="aw-title">
+              <img src="data:image/png;base64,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" alt="" />
+              YouTube Music Downloader
+            </div>
+            <p class="aw-sub">Cole o link do vídeo ou da playlist e baixe em MP3, M4A, OPUS ou MP4.</p>
+            <div class="aw-label">Link do vídeo ou playlist</div>
+            <div class="aw-field link">https://www.youtube.com/watch?v=…</div>
+            <div class="aw-label">Formato</div>
+            <div class="aw-row">
+              <span class="chip on">MP3</span>
+              <span class="chip">M4A</span>
+              <span class="chip">OPUS</span>
+              <span class="chip">MP4 (vídeo)</span>
+              <span class="chip">Original</span>
+            </div>
+            <div class="aw-label">Qualidade</div>
+            <div class="aw-row">
+              <span class="chip on">320 kbps</span>
+              <span class="chip">256 kbps</span>
+              <span class="chip">192 kbps</span>
+              <span class="chip">128 kbps</span>
+            </div>
+            <div class="aw-download">
+              <span class="main">⬇ Baixar</span>
+              <span class="side">Cancelar</span>
+              <span class="side">Abrir pasta</span>
+            </div>
+            <div class="aw-progress"><i></i></div>
+            <p class="aw-status"><b>✓</b> Baixando… 72% — direto para a sua pasta</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="strip">
+        <div class="wrap">
+          <div><b>Direto no <em>PC</em></b><span>cole o link e baixe</span></div>
+          <div><b>MP3 · M4A · OPUS</b><span>áudio de 128 a 320 kbps</span></div>
+          <div><b>Vídeo em <em>MP4</em></b><span>melhor qualidade, com áudio</span></div>
+          <div><b>Playlists</b><span>inteiras, numeradas numa pasta</span></div>
+        </div>
+      </div>
+
+      <!-- ================= RECURSOS ================= -->
+      <section id="recursos">
+        <div class="wrap">
+          <h2>O que o app faz</h2>
+          <p class="section-lead">
+            Um programa simples para Windows, feito para baixar e converter sem
+            você precisar mexer em configurações complicadas ou sites cheios de anúncios.
+          </p>
+          <div class="cards">
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <h3>Sem sites cheios de anúncios</h3>
+              <p>Nada de páginas de download com botões falsos e pop-ups. O app baixa <b>direto no seu computador</b>, do link para a sua pasta.</p>
+            </article>
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <h3>Áudio no formato que você quer</h3>
+              <p><b>MP3, M4A ou OPUS</b> de 128 a 320 kbps, ou o formato <b>Original</b> entregue pelo YouTube, sem conversão e sem perda adicional.</p>
+            </article>
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <h3>Vídeo completo em MP4</h3>
+              <p>Baixa o vídeo na <b>melhor qualidade disponível</b>, já com o áudio junto, em MP4 (H.264 + AAC) que <b>abre no Media Player</b> sem reclamar.</p>
+            </article>
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+              </div>
+              <h3>Playlists inteiras</h3>
+              <p>Um link baixa a playlist toda, com os itens <b>numerados dentro de uma pasta</b> com o nome dela — organizado do jeito que você ouve.</p>
+            </article>
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5Z"/></svg>
+              </div>
+              <h3>Botão “Converter MP4s”</h3>
+              <p>Converte os MP4 que já estão na sua pasta para áudio, ou <b>corrige o contêiner</b> daqueles MP4 que o Media Player se recusa a tocar.</p>
+            </article>
+            <article class="card">
+              <div class="icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </div>
+              <h3>Conversão conferida</h3>
+              <p>A conversão usa <b>ffmpeg</b> e cada arquivo só é entregue depois de conferido. Você acompanha o <b>progresso em tempo real</b> e pode cancelar quando quiser.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= COMO FUNCIONA ================= -->
+      <section id="como-funciona">
+        <div class="wrap">
+          <h2>Como funciona</h2>
+          <p class="section-lead">Três passos e o arquivo está na sua pasta, pronto para ouvir ou assistir.</p>
+          <div class="steps">
+            <article class="step">
+              <h3>Cole o link</h3>
+              <p>Copie o endereço do vídeo ou da playlist no YouTube e cole no app com o botão <b>Colar</b> ou <b>Ctrl+V</b>.</p>
+            </article>
+            <article class="step">
+              <h3>Escolha o formato</h3>
+              <p><b>MP3, M4A ou OPUS</b> para só o áudio, <b>MP4 (vídeo)</b> para o vídeo completo, ou <b>Original</b>. Para áudio, escolha a qualidade em kbps.</p>
+            </article>
+            <article class="step">
+              <h3>Clique em Baixar</h3>
+              <p>Acompanhe o progresso e aguarde o <b>“Salvo em…”</b>. O arquivo cai na pasta escolhida, convertido e conferido.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= DOWNLOAD ================= -->
+      <section id="download">
+        <div class="wrap">
+          <h2>Baixar o instalador</h2>
+          <p class="section-lead">Um único arquivo, com tudo embutido. Instala em menos de um minuto.</p>
+          <div class="download-box">
+            <div>
+              <h3>YouTube Music Downloader para Windows</h3>
+              <p class="file">YouTubeMusicDownloader-Setup.exe</p>
+              <ul class="specs">
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span><b>Windows 64 bits</b>, cerca de <b>39 MB</b></span>
+                </li>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span>Instalação <b>por usuário, sem pedir administrador</b></span>
+                </li>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span><b>Python e todas as dependências embutidos</b> — não precisa instalar nada antes</span>
+                </li>
+                <li>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span>Cria <b>atalhos</b> na área de trabalho e no menu Iniciar, com <b>desinstalador</b></span>
+                </li>
+              </ul>
+              <div class="download-cta">
+                <a class="btn download-btn" href="../YouTubeMusicDownloader-Setup.exe" download>
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>
+                  Baixar o instalador (.exe)
+                </a>
+                <span>Grátis e sem anúncios.</span>
+              </div>
+            </div>
+            <aside class="smartscreen">
+              <h4>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4M12 17.5h.01"/></svg>
+                Aviso do Windows (SmartScreen)
+              </h4>
+              <p>
+                Como o instalador <b>não é assinado digitalmente</b>, o Windows pode mostrar a tela azul
+                <b>“O Windows protegeu o computador”</b>. É o comportamento padrão para programas
+                independentes. Para continuar, clique em <b>Mais informações</b> e depois em
+                <b>Executar assim mesmo</b>.
+              </p>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= DOAÇÃO ================= -->
+      <section id="doacao">
+        <div class="wrap">
+          <h2>Gostou do app? Apoie com um Pix</h2>
+          <p class="section-lead">
+            O YouTube Music Downloader é gratuito e feito de forma independente.
+            Se ele te ajudou, uma doação de qualquer valor ajuda a manter o projeto vivo.
+          </p>
+          <div class="donate-box">
+            <div>
+              <p class="intro">
+                Aponte a câmera do celular para o <b>QR Code</b> ao lado e doe o valor
+                que quiser pelo <b>Pix</b>, direto no app do seu banco.
+              </p>
+              <p class="intro">
+                Cada contribuição ajuda a manter o app atualizado e gratuito para todo mundo.
+                Obrigado pelo apoio! ❤️
+              </p>
+            </div>
+            <!-- ============================================================
+                 QR CODE DA DOAÇÃO — TROQUE A IMAGEM AQUI
+                 Substitua o arquivo assets/qrcode-doacao.png pela imagem
+                 do seu QR Code Pix real (mantendo o mesmo nome de arquivo)
+                 e ajuste a legenda abaixo, se quiser. A imagem atual é
+                 apenas uma demonstração, sem valor de pagamento.
+                 ============================================================ -->
+            <figure class="qr-area">
+              <div class="qr-frame">
+                <img src="data:image/png;base64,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" alt="QR Code Pix para doação (imagem de demonstração)" />
+              </div>
+              <figcaption class="qr-caption">
+                Escaneie para doar via <b>Pix</b> — qualquer valor é bem-vindo.<br />
+                <b>Imagem de demonstração:</b> troque pelo seu QR Code real.
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          <b>Uso responsável:</b> baixe apenas conteúdos que você tem o direito de baixar —
+          vídeos próprios, obras em domínio público, Creative Commons e afins.
+          Respeite os direitos autorais e os termos de uso das plataformas.
+        </p>
+        <p>
+          YouTube Music Downloader é um projeto independente, sem afiliação, patrocínio
+          ou endosso do YouTube ou do Google. YouTube é uma marca dos seus respectivos donos.
+        </p>
+      </div>
+    </footer>
+
+    <script>
+      /* =====================================================================
+         CONFIGURAÇÃO DA PÁGINA — edite aqui ao publicar
+         ===================================================================== */
+
+      // Endereço do instalador. Por padrão, o .exe fica na mesma pasta da
+      // página (um nível acima dela). Troque por uma URL completa se o
+      // arquivo ficar hospedado em outro lugar.
+      var DOWNLOAD_URL = "../YouTubeMusicDownloader-Setup.exe";
+
+      // Aplica o endereço configurado a todos os botões de download.
+      document.querySelectorAll(".download-btn").forEach(function (a) {
+        a.setAttribute("href", DOWNLOAD_URL);
+      });
+    </script>
+  </body>
+</html>
