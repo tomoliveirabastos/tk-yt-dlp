@@ -2,13 +2,14 @@
 """
 YouTube Music Downloader
 ------------------------
-App em Python (interface gráfica com Tkinter) para baixar o áudio de vídeos
-do YouTube usando o yt-dlp.
+App em Python (interface gráfica com Tkinter) para baixar o áudio
+(MP3/M4A/OPUS) ou o vídeo completo em MP4 do YouTube usando o yt-dlp.
 
 Uso:
     python app.py                      # abre a interface gráfica
     python app.py "URL_DO_VIDEO"       # baixa direto pelo terminal (MP3)
     python app.py "URL" --format m4a --quality 256 --output ./musicas
+    python app.py "URL" --format mp4   # baixa o vídeo completo em MP4
     python app.py "URL_DA_PLAYLIST" --playlist
 
 Use apenas para conteúdos que você tem o direito de baixar
@@ -44,7 +45,8 @@ FORMATOS = {
     "MP3": "mp3",
     "M4A": "m4a",
     "OPUS": "opus",
-    "Original (sem converter)": "original",
+    "MP4 (vídeo)": "mp4",
+    "Original": "original",
 }
 QUALIDADES = ["320", "256", "192", "128"]
 HOSTS_PERMITIDOS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
@@ -177,14 +179,22 @@ class Downloader:
         navegador: str | None = None,
         clientes: list[str] | None = None,
     ) -> dict:
-        # Prefere sempre uma faixa só de áudio. O "best" final é apenas
-        # um último recurso para clientes que só entregam o vídeo MP4
-        # combinado; nesse caso a conversão explícita abaixo extrai o
-        # áudio e apaga o MP4, então o resultado nunca fica em MP4.
+        # Para áudio, prefere sempre uma faixa só de áudio. O "best"
+        # final é apenas um último recurso para clientes que só
+        # entregam o vídeo MP4 combinado; nesse caso a conversão
+        # explícita abaixo extrai o áudio e apaga o MP4.
+        # Para MP4 (vídeo), pede a melhor faixa de vídeo MP4 junto com
+        # a melhor faixa de áudio M4A (o yt-dlp junta as duas com o
+        # ffmpeg), com alternativas para clientes que só entregam o
+        # vídeo combinado ou outros contêineres.
         seletor = {
             "mp3": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
             "m4a": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
             "opus": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+            "mp4": (
+                "bestvideo[ext=mp4]+bestaudio[ext=m4a]"
+                "/best[ext=mp4]/bestvideo+bestaudio/best"
+            ),
             "original": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
         }[formato]
 
@@ -218,6 +228,10 @@ class Downloader:
             "postprocessor_hooks": [self._hook_pos_processamento],
         }
 
+        if formato == "mp4":
+            # Ao juntar vídeo+áudio separados, o arquivo final é MP4.
+            opcoes["merge_output_format"] = "mp4"
+
         if navegador:
             # Usa os cookies do navegador (onde o usuário já está logado
             # no YouTube) para passar na verificação "não sou um robô".
@@ -239,17 +253,19 @@ class Downloader:
             if not ffmpeg:
                 raise RuntimeError(
                     "ffmpeg não encontrado, e ele é necessário para converter "
-                    "para MP3/M4A/OPUS. Instale as dependências com "
+                    "para MP3/M4A/OPUS e para juntar vídeo+áudio em MP4. "
+                    "Instale as dependências com "
                     "'pip install -r requirements.txt' ou escolha o formato "
-                    "'Original (sem converter)'."
+                    "'Original'."
                 )
             opcoes["ffmpeg_location"] = ffmpeg
-            # A conversão NÃO é delegada aos postprocessors do yt-dlp:
-            # quando ela falhava, o arquivo baixado (MP4) ficava na pasta
-            # como se fosse o resultado. Em vez disso, _converter_arquivos
-            # roda o ffmpeg diretamente depois do download, confere se o
-            # arquivo final existe e só então apaga o original. Se algo
-            # der errado, o erro aparece na tela em vez de salvar um MP4.
+            # A conversão de áudio NÃO é delegada aos postprocessors do
+            # yt-dlp: quando ela falhava, o arquivo baixado (MP4) ficava
+            # na pasta como se fosse o resultado. Em vez disso,
+            # _converter_arquivos roda o ffmpeg diretamente depois do
+            # download, confere se o arquivo final existe e só então
+            # apaga o original. Para MP4 (vídeo), se o arquivo vier em
+            # outro contêiner, ele também é convertido para MP4 ali.
 
         return opcoes
 
@@ -365,13 +381,17 @@ class Downloader:
             )
 
     @staticmethod
-    def _duracao_segundos(origem: Path, ffmpeg: str) -> float | None:
-        """Lê a duração do arquivo com o próprio ffmpeg (sem ffprobe)."""
+    def _info_midia(origem: Path, ffmpeg: str) -> dict:
+        """Lê duração, contêiner e codecs com o ffmpeg (sem ffprobe)."""
         sem_janela = (
             {"creationflags": subprocess.CREATE_NO_WINDOW}
             if platform.system() == "Windows"
             else {}
         )
+        info: dict = {
+            "duracao": None, "conteiner": None,
+            "video": None, "audio": None,
+        }
         try:
             resultado = subprocess.run(
                 [ffmpeg, "-hide_banner", "-i", str(origem)],
@@ -379,29 +399,49 @@ class Downloader:
                 timeout=15, **sem_janela,
             )
         except Exception:
-            return None
+            return info
+        texto = resultado.stderr or ""
         encontrado = re.search(
-            r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)",
-            resultado.stderr or "",
+            r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", texto
         )
-        if not encontrado:
-            return None
-        horas, minutos, segundos = encontrado.groups()
-        return int(horas) * 3600 + int(minutos) * 60 + float(segundos)
+        if encontrado:
+            horas, minutos, segundos = encontrado.groups()
+            info["duracao"] = (
+                int(horas) * 3600 + int(minutos) * 60 + float(segundos)
+            )
+        conteiner = re.search(r"Input #0,\s*([^,]+),", texto)
+        if conteiner:
+            info["conteiner"] = conteiner.group(1).strip()
+        video = re.search(r"Stream #\d+:\d+.*?: Video:\s*([A-Za-z0-9_]+)", texto)
+        if video:
+            info["video"] = video.group(1).lower()
+        audio = re.search(r"Stream #\d+:\d+.*?: Audio:\s*([A-Za-z0-9_]+)", texto)
+        if audio:
+            info["audio"] = audio.group(1).lower()
+        return info
+
+    @classmethod
+    def _duracao_segundos(cls, origem: Path, ffmpeg: str) -> float | None:
+        return cls._info_midia(origem, ffmpeg)["duracao"]
 
     def _converter_um(
         self, origem: Path, formato: str, qualidade: str, ffmpeg: str
     ) -> Path:
         """Converte um arquivo baixado para o formato escolhido."""
         destino_final = origem.with_suffix(f".{formato}")
-        if origem.suffix.lower() == f".{formato}":
+        if origem.suffix.lower() == f".{formato}" and formato != "mp4":
             self.on_log(f"Já está em {formato.upper()}: {origem.name}")
             return origem
+        # Para MP4, mesmo um arquivo ".mp4" passa pelo ffmpeg: o
+        # YouTube às vezes entrega MPEG-TS disfarçado de MP4 (HLS),
+        # que o Media Player não abre. O remux abaixo coloca o mesmo
+        # vídeo/áudio num contêiner MP4 de verdade.
 
-        codificadores = {
+        codificadores_audio = {
             "mp3": "libmp3lame",
             "m4a": "aac",
             "opus": "libopus",
+            "mp4": "aac",
         }
         # Nome temporário único e SEM extensão de mídia (.part): assim
         # ele não colide com resíduos anteriores e o Windows/Media
@@ -411,7 +451,9 @@ class Downloader:
         temporario = origem.with_name(
             f".{destino_final.stem}.convertendo-{uuid.uuid4().hex[:8]}.part"
         )
-        formatos_ffmpeg = {"mp3": "mp3", "m4a": "ipod", "opus": "opus"}
+        formatos_ffmpeg = {
+            "mp3": "mp3", "m4a": "ipod", "opus": "opus", "mp4": "mp4",
+        }
 
         comando = [
             ffmpeg,
@@ -422,17 +464,55 @@ class Downloader:
             "-nostdin",
             "-y",
             "-i", str(origem),
-            "-vn",  # descarta o vídeo: só o áudio interessa
-            "-map_metadata", "0",
-            "-map_chapters", "0",
-            "-codec:a", codificadores[formato],
-            "-b:a", f"{qualidade}k",
         ]
-        if formato == "mp3":
-            comando += ["-id3v2_version", "3"]
+        info_midia = (
+            self._info_midia(origem, ffmpeg) if formato == "mp4" else None
+        )
+        if formato == "mp4":
+            # Vídeo completo, sempre num contêiner MP4 de verdade.
+            # Se já for H.264 + AAC (o caso do MPEG-TS disfarçado de
+            # MP4), só remuxa copiando as faixas: rápido e sem perda.
+            # Se for outro codec (VP9/AV1/Opus), reencoda para
+            # H.264 + AAC, que qualquer player do Windows abre.
+            copiar = (
+                info_midia["video"] == "h264"
+                and info_midia["audio"] in ("aac", None)
+            )
+            comando += [
+                "-map", "0:v:0",
+                "-map", "0:a:0?",
+                "-map_metadata", "0",
+                "-map_chapters", "0",
+            ]
+            if copiar:
+                comando += ["-codec", "copy"]
+                if info_midia["audio"] == "aac":
+                    comando += ["-bsf:a", "aac_adtstoasc"]
+            else:
+                comando += [
+                    "-codec:v", "libx264",
+                    "-preset", "medium",
+                    "-crf", "18",
+                    "-codec:a", "aac",
+                    "-b:a", "192k",
+                ]
+            comando += ["-movflags", "+faststart"]
+        else:
+            comando += [
+                "-vn",  # descarta o vídeo: só o áudio interessa
+                "-map_metadata", "0",
+                "-map_chapters", "0",
+                "-codec:a", codificadores_audio[formato],
+                "-b:a", f"{qualidade}k",
+            ]
+            if formato == "mp3":
+                comando += ["-id3v2_version", "3"]
         comando += ["-f", formatos_ffmpeg[formato], str(temporario)]
 
-        duracao = self._duracao_segundos(origem, ffmpeg)
+        duracao = (
+            info_midia["duracao"] if info_midia
+            else self._duracao_segundos(origem, ffmpeg)
+        )
         self.on_progress(
             0,
             f"Convertendo para {formato.upper()}: {origem.name} "
@@ -558,7 +638,10 @@ class Downloader:
         self.on_progress(
             100, f"Convertido para {formato.upper()}: {destino_final.name}"
         )
-        self._apagar_se_possivel(origem)
+        # Só apaga a origem se ela for um arquivo diferente do final
+        # (no remux de MP4 para MP4, origem e destino são o mesmo).
+        if origem != destino_final:
+            self._apagar_se_possivel(origem)
         # Limpa o resíduo ".temp.mp4" que a conversão antiga deixava.
         residuo = origem.with_name(f"{origem.stem}.temp{origem.suffix}")
         self._apagar_se_possivel(residuo)
@@ -575,7 +658,7 @@ class Downloader:
         if not ffmpeg:
             raise RuntimeError(
                 "ffmpeg não encontrado, e ele é necessário para converter "
-                "para MP3/M4A/OPUS. Instale as dependências com "
+                "para MP3/M4A/OPUS/MP4. Instale as dependências com "
                 "'pip install -r requirements.txt'."
             )
         convertidos = []
@@ -595,13 +678,16 @@ class Downloader:
         qualidade: str = "320",
     ) -> Path:
         """
-        Converte os MP4 que já estão na pasta (de downloads anteriores
-        em que a conversão não aconteceu) para o formato escolhido.
-        O MP4 original só é apagado depois que a conversão dá certo.
+        Converte os MP4 que já estão na pasta para o formato escolhido:
+        MP3/M4A/OPUS extrai o áudio; MP4 (vídeo) corrige o contêiner
+        dos MP4 existentes (ex.: MPEG-TS disfarçado) para eles tocarem
+        no Media Player. O original só é apagado/substituído depois
+        que a conversão dá certo.
         """
         if formato == "original":
             raise ValueError(
-                "Escolha MP3, M4A ou OPUS para converter os MP4 existentes."
+                "Escolha MP3, M4A, OPUS ou MP4 (vídeo) para converter "
+                "os MP4 existentes."
             )
         destino = Path(destino).expanduser()
         destino.mkdir(parents=True, exist_ok=True)
@@ -619,10 +705,16 @@ class Downloader:
             self.on_log(f"Nenhum MP4 encontrado em: {destino}")
             return destino
 
-        self.on_log(
-            f"Convertendo {len(arquivos)} MP4(s) "
-            f"para {formato.upper()} em: {destino}"
-        )
+        if formato == "mp4":
+            self.on_log(
+                f"Corrigindo {len(arquivos)} MP4(s) para tocar no "
+                f"Media Player em: {destino}"
+            )
+        else:
+            self.on_log(
+                f"Convertendo {len(arquivos)} MP4(s) "
+                f"para {formato.upper()} em: {destino}"
+            )
         self._converter_arquivos(arquivos, formato, qualidade)
         return destino
 
@@ -828,7 +920,7 @@ def abrir_interface() -> int:
     ).pack(fill="x")
     tk.Label(
         raiz,
-        text="Cole o link do vídeo ou da playlist e baixe o áudio em MP3, M4A ou OPUS.",
+        text="Cole o link e baixe o áudio em MP3, M4A ou OPUS — ou o vídeo completo em MP4.",
         bg=FUNDO, fg=TEXTO_SUAVE, font=(FONTE, 10), anchor="w",
     ).pack(fill="x", pady=(2, 16))
 
@@ -921,9 +1013,12 @@ def abrir_interface() -> int:
         return rb
 
     def ao_mudar_formato():
-        original = FORMATOS[var_formato.get()] == "original"
+        # A qualidade em kbps só vale para o áudio. No MP4 (vídeo) o
+        # app baixa a melhor qualidade de vídeo disponível, e no
+        # Original salva como o YouTube entrega.
+        sem_qualidade = FORMATOS[var_formato.get()] in ("original", "mp4")
         for btn in botoes_qualidade:
-            btn.configure(state="disabled" if original else "normal")
+            btn.configure(state="disabled" if sem_qualidade else "normal")
 
     for nome in FORMATOS:
         pilula(linha_opcoes, nome, var_formato, nome, ao_mudar_formato)
@@ -971,7 +1066,7 @@ def abrir_interface() -> int:
     botoes = tk.Frame(raiz, bg=FUNDO)
     botoes.pack(fill="x", pady=(16, 0))
 
-    btn_baixar = botao(botoes, "⬇  Baixar música", None, primario=True)
+    btn_baixar = botao(botoes, "⬇  Baixar", None, primario=True)
     btn_baixar.configure(font=(FONTE, 12, "bold"), padx=22, pady=10)
     btn_baixar.pack(side="left")
 
@@ -1010,7 +1105,7 @@ def abrir_interface() -> int:
     tk.Label(linha_progresso, textvariable=var_pct, bg=FUNDO, fg=TEXTO_SUAVE,
              font=(FONTE, 10, "bold"), width=5, anchor="e").pack(side="left")
 
-    var_status = tk.StringVar(value="Cole o link e clique em 'Baixar música'.")
+    var_status = tk.StringVar(value="Cole o link e clique em 'Baixar'.")
     lbl_status = tk.Label(
         raiz, textvariable=var_status, bg=FUNDO, fg=TEXTO_SUAVE,
         font=(FONTE, 10), anchor="w", wraplength=700, justify="left",
@@ -1076,16 +1171,28 @@ def abrir_interface() -> int:
         if formato == "original":
             messagebox.showwarning(
                 "Escolha um formato",
-                "Selecione MP3, M4A ou OPUS para converter os MP4 da pasta.",
+                "Selecione MP3, M4A ou OPUS para converter os MP4 da "
+                "pasta para áudio, ou MP4 (vídeo) para corrigir os MP4 "
+                "da pasta e eles tocarem no Media Player.",
             )
             return
         pasta = var_pasta.get()
+        if formato == "mp4":
+            texto_confirmacao = (
+                f"Corrigir todos os arquivos MP4 de:\n{pasta}\n"
+                "(incluindo subpastas) para tocarem no Media Player?\n\n"
+                "Cada arquivo só é substituído depois que a correção "
+                "dele termina com sucesso."
+            )
+        else:
+            texto_confirmacao = (
+                f"Converter todos os arquivos MP4 de:\n{pasta}\n"
+                f"(incluindo subpastas) para {formato.upper()}?\n\n"
+                "Cada MP4 original só é apagado depois que a conversão "
+                "dele termina com sucesso."
+            )
         confirmar = messagebox.askyesno(
-            "Converter MP4s da pasta",
-            f"Converter todos os arquivos MP4 de:\n{pasta}\n"
-            f"(incluindo subpastas) para {formato.upper()}?\n\n"
-            "Cada MP4 original só é apagado depois que a conversão "
-            "dele termina com sucesso.",
+            "Converter MP4s da pasta", texto_confirmacao
         )
         if not confirmar:
             return
@@ -1213,11 +1320,17 @@ def baixar_pelo_terminal(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Baixa o áudio de vídeos do YouTube (MP3/M4A/OPUS)."
+        description="Baixa o áudio (MP3/M4A/OPUS) ou o vídeo completo "
+                    "em MP4 do YouTube."
     )
     parser.add_argument("url", nargs="?", help="Link do vídeo ou playlist. Sem link, abre a interface gráfica.")
-    parser.add_argument("--format", choices=["mp3", "m4a", "opus", "original"], default="mp3")
-    parser.add_argument("--quality", choices=QUALIDADES, default="320", help="Qualidade em kbps.")
+    parser.add_argument(
+        "--format",
+        choices=["mp3", "m4a", "opus", "mp4", "original"],
+        default="mp3",
+        help="mp4 baixa o vídeo completo na melhor qualidade disponível.",
+    )
+    parser.add_argument("--quality", choices=QUALIDADES, default="320", help="Qualidade do áudio em kbps (não vale para MP4).")
     parser.add_argument(
         "--output",
         default=str(Path.home() / "Downloads" / "YouTube Music"),

@@ -1,7 +1,8 @@
 # YouTube Music Downloader
 
-App em Python com interface gráfica para baixar o áudio de vídeos do YouTube
-em **MP3**, **M4A**, **OPUS** ou no formato original, usando o
+App em Python com interface gráfica para baixar o áudio do YouTube em
+**MP3**, **M4A** ou **OPUS**, o **vídeo completo em MP4**, ou o áudio no
+formato original, usando o
 [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 > Use apenas para conteúdos que você tem o direito de baixar
@@ -21,16 +22,22 @@ em **MP3**, **M4A**, **OPUS** ou no formato original, usando o
    A instalação das dependências só é necessária na primeira vez;
    depois, basta `python app.py`.
 3. Cole o link do vídeo, escolha formato/qualidade e clique em
-   **Baixar música**. Os arquivos vão para `Downloads\YouTube Music`
+   **Baixar**. Os arquivos vão para `Downloads\YouTube Music`
    (dá para trocar a pasta na tela).
+
+Para baixar o vídeo completo, selecione o formato **MP4 (vídeo)**: o app
+baixa a melhor qualidade de vídeo disponível já com o áudio junto, num
+arquivo `.mp4` pronto para abrir no Media Player. A qualidade em kbps só
+vale para os formatos de áudio.
 
 Para baixar uma playlist inteira, marque **"Baixar playlist inteira"** —
 cada música é salva numerada dentro de uma pasta com o nome da playlist.
 
 Se algum download antigo ficou salvo como **MP4**, clique em
-**Converter MP4s**: o app converte todos os MP4 da pasta escolhida
-(incluindo subpastas) para o formato selecionado e só apaga cada MP4
-depois que a conversão dele termina com sucesso.
+**Converter MP4s**: com MP3/M4A/OPUS selecionado, o app converte os MP4
+da pasta para áudio; com **MP4 (vídeo)** selecionado, ele corrige o
+contêiner dos MP4 da pasta para eles tocarem no Media Player. Cada
+arquivo só é apagado/substituído depois que a conversão dá certo.
 
 ## Como usar pelo terminal
 
@@ -43,6 +50,7 @@ pip install -r requirements.txt
 python app.py                                    # interface gráfica
 python app.py "https://www.youtube.com/watch?v=..."              # MP3 320 kbps
 python app.py "URL" --format m4a --quality 256 --output ./musicas
+python app.py "URL" --format mp4             # vídeo completo em MP4
 python app.py "URL_DA_PLAYLIST" --playlist
 python app.py --convert-existing --output ./musicas  # converte MP4s da pasta
 python app.py "URL" --cookies-from-browser chrome   # usa o login do Chrome
@@ -57,6 +65,11 @@ python app.py "URL" --cookies-from-browser chrome   # usa o login do Chrome
   — e, se a conversão falhar, o app mostra o erro em vez de deixar o MP4
   como resultado. O ffmpeg vem embutido no pacote `imageio-ffmpeg`,
   então não precisa instalar nada além do `requirements.txt`.
+- O formato **MP4 (vídeo)** baixa a melhor faixa de vídeo com a melhor
+  faixa de áudio e sempre passa o resultado pelo ffmpeg para garantir um
+  contêiner MP4 de verdade (H.264 + AAC). Isso corrige inclusive o caso
+  em que o YouTube entrega MPEG-TS disfarçado de `.mp4`, que o Media
+  Player não abre.
 - O formato **Original** pula a conversão e salva o áudio como o YouTube
   entrega (geralmente `.webm` ou `.m4a`) — é o download mais rápido e sem
   perda adicional de qualidade.
